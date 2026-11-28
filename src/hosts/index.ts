@@ -1,14 +1,15 @@
-// Ported from rpg-engine's src/master at 558b6437.
+// Ported from rpg-engine's src/master at 11fb616e.
 // The AI hosts driven without a terminal: a chat with the host's own program, driven by its protocol so that the table can show it.
 import { antigravity } from "./antigravity/index.ts";
-import { type ChatOptions, type HostChat, type HostDriver, type HostModel, withoutTrace } from "./chat.ts";
+import { type ChatOptions, type Failure, type HostChat, type HostDriver, type HostModel, withoutTrace } from "./chat.ts";
 import { claudeCode } from "./claude-code/index.ts";
 import { codex } from "./codex/index.ts";
+import { effortNone, effortNotOfModel, effortUnknown } from "./failures.ts";
 import { type HostId, hostIds, hosts } from "./names.ts";
 import { openCode } from "./opencode/index.ts";
 
 export { isHostName, traceVariable, withoutTrace } from "./chat.ts";
-export type { ChatOptions, ChatServer, EndCode, HostChat, HostDriver, HostEvent, HostModel, ModelsOptions, ToolKind, TurnUsage } from "./chat.ts";
+export type { ChatOptions, ChatServer, EndCode, Failure, HostChat, HostDriver, HostEvent, HostModel, ModelsOptions, ToolKind, TurnUsage } from "./chat.ts";
 export { type ModelKeeper, modelKeeper } from "./keeper.ts";
 export { type Host, type HostId, hostIds, hostOfClient, hosts } from "./names.ts";
 export { childrenEnded, guardProcess, isRunning, type LineProcess, startApart, startLineProcess, stopTree } from "./process.ts";
@@ -122,6 +123,12 @@ export function askModels(
  */
 export function effortRefused(host: HostId, driver: HostDriver, known: HostModel[], model: string, effort: string | undefined): string | undefined
 {
+    return effortFailure(host, driver, known, model, effort)?.why;
+}
+
+/** Why an effort cannot go with a model of a host, as effortRefused says it, with the code and values of the words beside them. */
+export function effortFailure(host: HostId, driver: HostDriver, known: HostModel[], model: string, effort: string | undefined): Failure | undefined
+{
     const listed = known.find((one) => one.id === model);
     const efforts = listed?.efforts ?? driver.efforts;
     // Not known until the model is chosen: the driver sets the effort only where that model takes it.
@@ -134,10 +141,8 @@ export function effortRefused(host: HostId, driver: HostDriver, known: HostModel
     const name = hosts[host].name;
 
     if (listed === undefined) {
-        return `${name} knows no effort ${effort}: choose one of ${efforts.join(", ")}.`;
+        return effortUnknown(name, effort, efforts);
     }
 
-    return efforts.length === 0
-        ? `${listed.name} takes no effort in ${name}: leave the effort to the host.`
-        : `${listed.name} takes no effort ${effort} in ${name}: choose one of ${efforts.join(", ")}.`;
+    return efforts.length === 0 ? effortNone(listed.name, name) : effortNotOfModel(listed.name, effort, name, efforts);
 }

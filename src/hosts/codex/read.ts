@@ -1,4 +1,5 @@
 // Reading Codex's lines: answers to the table's requests, Codex's own requests, and the thread's notifications; a line not understood changes nothing.
+import { effortSwitched, modelSwitched, ranWithoutAsking, readOutside, toolNotAllowed } from "../failures.ts";
 import { error, isObject, type Message, result } from "../lines.ts";
 import { inside } from "../paths.ts";
 import { askToStop, nextBlock, playing, tell, write } from "../state.ts";
@@ -86,7 +87,7 @@ function readDelta(state: State, params: Message): void
 {
     const turn = playing(state);
 
-    if (turn === undefined || typeof params.itemId !== "string" || typeof params.delta !== "string" || params.delta === "") {
+    if (turn === undefined || typeof params.itemId !== "string" || typeof params.delta !== "string" || params.delta === "" || turn.notes.has(params.itemId)) {
         return;
     }
 
@@ -106,7 +107,10 @@ function readItem(state: State, item: unknown, completed: boolean, own = true): 
     }
 
     if (item.type === "agentMessage") {
-        if (own && completed && typeof item.text === "string" && item.text !== "" && !turn.told.has(item.id)) {
+        // Its notes between tools, as "I look at the board first", in any language and telling what the player must not know, are Codex's own.
+        if (item.phase === "commentary") {
+            turn.notes.add(item.id);
+        } else if (own && completed && typeof item.text === "string" && item.text !== "" && !turn.told.has(item.id)) {
             tellText(state, turn, item.id, item.text);
         }
 
@@ -176,9 +180,7 @@ function toolEnded(state: State, turn: Turn, id: string, tool: CodexTool, ran: b
 
     if (ran && !mayUse && !turn.approved.has(id) && turn.failure === undefined) {
         const outside = state.allowed.includes(tool.kind) ? pathOutside(state, tool) : undefined;
-        turn.failure = outside === undefined
-            ? `the host ran a tool without asking: the table does not let the AI use ${tool.name}`
-            : `the host ran a tool without asking: ${tool.name} read ${outside}, and the table lets the AI read only the chat's folder`;
+        turn.failure = ranWithoutAsking(outside === undefined ? toolNotAllowed(tool.name) : readOutside(tool.name, outside));
         askToStop(state, turn);
     }
 }
@@ -216,10 +218,10 @@ function readModel(state: State, model: unknown, effort: unknown): void
     }
 
     if (typeof model === "string" && model !== confirmed) {
-        turn.failure = `the host runs the model ${model} instead of ${confirmed}`;
+        turn.failure = modelSwitched(model, confirmed);
         askToStop(state, turn);
     } else if (asked !== undefined && typeof effort === "string" && effort !== asked) {
-        turn.failure = `the host runs the effort ${effort} instead of ${asked}`;
+        turn.failure = effortSwitched(effort, asked);
         askToStop(state, turn);
     }
 }

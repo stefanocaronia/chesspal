@@ -34,6 +34,8 @@ export interface Turn extends SharedTurn
     tools: Map<string, CodexTool>;
     ended: Set<string>;
     approved: Set<string>;
+    /** The messages Codex marks as its commentary, the notes of its work between tools, which the player never reads. */
+    notes: Set<string>;
     /** The ends of tools called from Codex's code, told once the code returned what they gave to the AI. */
     codeEnds: Extract<HostEvent, { type: "tool"; }>[];
     /** Whether Codex was told to stop the turn. */
@@ -51,6 +53,7 @@ export function newTurn(): Turn
         tools: new Map(),
         ended: new Set(),
         approved: new Set(),
+        notes: new Set(),
         codeEnds: [],
         interrupted: false,
         interruptSent: false,

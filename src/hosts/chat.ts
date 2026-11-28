@@ -4,8 +4,59 @@ import { type LineProcess, startLineProcess } from "./process.ts";
 /** What a tool of the host does, so that the table says yes or no without knowing the host. */
 export type ToolKind = "chesspal" | "read" | "web" | "fetch" | "agent" | "image" | "shell" | "write" | "other";
 
-/** Why a chat cannot play, beside the words: the player is not signed in to the host, or no longer. */
-export type EndCode = "signin";
+/**
+ * Why a turn failed, a chat ended or cannot open, beside the words, for a page to say it in its own language: each code with its values in failures.ts.
+ * `signin`, the player is not signed in to the host, or no longer.
+ */
+export type EndCode =
+    | "signin"
+    // The host's program and its protocol.
+    | "program-ended"
+    | "not-stopped"
+    | "not-ready"
+    | "no-protocol"
+    | "chat-not-opened"
+    | "chat-not-resumed"
+    | "no-resume"
+    // The model and the effort asked.
+    | "model-not-taken"
+    | "model-not-confirmed"
+    | "model-stayed"
+    | "model-other"
+    | "model-switched"
+    | "effort-not-taken"
+    | "effort-other"
+    | "effort-switched"
+    // A turn the host ended, in its words or by a reason of its protocol.
+    | "host-said"
+    | "model-failed"
+    | "words-not-taken"
+    | "turn-stopped"
+    | "answer-too-long"
+    | "too-many-steps"
+    | "model-refused"
+    // What the host ran that the table does not let the AI use.
+    | "tool-unasked"
+    | "read-outside"
+    | "read-unsaid"
+    | "agent-unasked"
+    // What keeps a chat from opening, known before the host's program starts.
+    | "no-server-file"
+    | "no-home-server-file"
+    | "effort-unknown"
+    | "effort-none"
+    | "effort-not-of-model";
+
+/**
+ * Why a turn failed, a chat ended or cannot open: the words, which the table's log and the AI read, and their code with its values, which a page may say in
+ * its own language. What is not the table's own, as the host's words, a path or a model's id, travels as it is in a value.
+ */
+export interface Failure
+{
+    why: string;
+    code: EndCode;
+    values?: Record<string, string>;
+}
 
 export type HostEvent =
     /**
@@ -29,12 +80,12 @@ export type HostEvent =
     /** A permission the host asked and the chat answered by its `allowed` kinds. */
     | { type: "permission"; name: string; kind: ToolKind; allowed: boolean; }
     /**
-     * The turn ended: done, stopped by interrupt(), or failed, with why in words a player can read, and its code where it has one; and the turn's tokens
-     * where the host reports them, its input counting those of its cache too.
+     * The turn ended: done, stopped by interrupt(), or failed, with why in words a player can read, and beside them their code and its values; and the
+     * turn's tokens where the host reports them, its input counting those of its cache too.
      */
-    | { type: "turnEnd"; reason: "done" | "interrupted" | "failed"; why?: string; code?: EndCode; usage?: TurnUsage; }
-    /** The host's process is gone: nothing comes after. */
-    | { type: "ended"; why: string; code?: EndCode; };
+    | { type: "turnEnd"; reason: "done" | "interrupted" | "failed"; why?: string; code?: EndCode; values?: Record<string, string>; usage?: TurnUsage; }
+    /** The host's process is gone: nothing comes after. Why, in words, with their code and its values. */
+    | { type: "ended"; why: string; code?: EndCode; values?: Record<string, string>; };
 
 /**
  * A turn's tokens: its input, the cache's included, and its output, summed over every request of the turn; and, where the host tells it, `context`, the input
@@ -127,6 +178,8 @@ export interface HostDriver
      * does not ask it: the folder's own files are not read then.
      */
     missing(folder: string): string | undefined;
+    /** The same, with the code and values of the words beside them. */
+    lacking?(folder: string): Failure | undefined;
     /** The host's own program on this computer, where it is installed by itself; undefined where it is not found. */
     program(environment: NodeJS.ProcessEnv, platform: string, home: string): { command: string; args: string[]; } | undefined;
     /** The environment the host's process gets, from the table's own. */

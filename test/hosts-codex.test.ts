@@ -231,7 +231,9 @@ describe("the chat in Codex", () => {
                 { type: "tool", id: "call_1", name: "status", kind: "chesspal", state: "started" },
                 { type: "tool", id: "call_2", name: "chesspal/status", kind: "other", state: "started" },
             ]);
-            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use chesspal/status" }]);
+            expect(turnEnds(events)).toEqual([
+                { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use chesspal/status", code: "tool-unasked", values: { tool: "chesspal/status" } },
+            ]);
         });
 
         it("refuses a server's name Codex would not keep whole, before its program starts", () => {
@@ -273,16 +275,16 @@ describe("the chat in Codex", () => {
 
         it("ends the chat, writing none of the player's words, when the thread runs another model or effort than those asked", async () => {
             for (
-                const [fake, why] of [
-                    [{ models: { [model]: "gpt-6.1-sol" } }, `the host was asked for the model ${model} and runs gpt-6.1-sol`],
-                    [{ efforts: { low: "high" } }, "the host was asked for the effort low and runs high"],
-                ] as [FakeCodexOptions, string][]
+                const [fake, failure] of [
+                    [{ models: { [model]: "gpt-6.1-sol" } }, { why: `the host was asked for the model ${model} and runs gpt-6.1-sol`, code: "model-other", values: { asked: model, model: "gpt-6.1-sol" } }],
+                    [{ efforts: { low: "high" } }, { why: "the host was asked for the effort low and runs high", code: "effort-other", values: { asked: "low", effort: "high" } }],
+                ] as [FakeCodexOptions, object][]
             ) {
                 for (const session of [undefined, "thr_old"]) {
                     const { chat, host, events, until } = play([...begin(), ...threadStart(), ...turn("Hello", delta("leaked"))], { effort: "low", ...(session === undefined ? {} : { session }) }, fake);
                     chat.send("Hello");
                     await until(() => events.some((event) => event.type === "ended"));
-                    expect(events).toEqual([{ type: "turnEnd", reason: "failed", why }, { type: "ended", why }]);
+                    expect(events).toEqual([{ type: "turnEnd", reason: "failed", ...failure }, { type: "ended", ...failure }]);
                     expect(host.written.some(isTurnStart)).toBe(false);
                     expect(host.inputClosed).toBe(true);
                     expect(host.stopped).toBe(false);
@@ -295,15 +297,44 @@ describe("the chat in Codex", () => {
             const { chat, events, until } = play(flow);
             chat.send("Hello");
             await until(() => events.some((event) => event.type === "ended"));
-            const why = "Codex is not signed in on this computer: sign in to Codex, then open the chat again";
-            expect(events).toEqual([{ type: "turnEnd", reason: "failed", why, code: "signin" }, { type: "ended", why, code: "signin" }]);
-            expect(why).not.toMatch(/terminal/);
+            // The sign-in's code keeps its meaning, and names the app in a value.
+            const failure = { why: "Codex is not signed in on this computer: sign in to Codex, then open the chat again", code: "signin", values: { host: "Codex" } };
+            expect(events).toEqual([{ type: "turnEnd", reason: "failed", ...failure }, { type: "ended", ...failure }]);
+            expect(failure.why).not.toMatch(/terminal/);
         });
 
         it("ends the chat with Codex's words when it opens no thread", async () => {
             const { events, until } = play(begin(), {}, { failing: ["thread/start"] });
             await until(() => events.some((event) => event.type === "ended"));
-            expect(events).toEqual([{ type: "ended", why: "the host did not open the chat: thread/start failed" }]);
+            expect(events).toEqual([{ type: "ended", why: "the host did not open the chat: thread/start failed", code: "chat-not-opened", values: { why: "thread/start failed" } }]);
+        });
+
+        it("says with a code and Codex's words as its value why the protocol does not begin, a chat is not taken up, the player's words are not taken", async () => {
+            const noProtocol = play(begin(), {}, { failing: ["initialize"] });
+            await noProtocol.until(() => noProtocol.events.some((event) => event.type === "ended"));
+            expect(noProtocol.events).toEqual([{ type: "ended", why: "the host did not begin the protocol: initialize failed", code: "no-protocol", values: { why: "initialize failed" } }]);
+
+            const notResumed = play(begin(), { session: "thr_old" }, { failing: ["thread/resume"] });
+            await notResumed.until(() => notResumed.events.some((event) => event.type === "ended"));
+            expect(notResumed.events).toEqual([{ type: "ended", why: "the host did not take the chat up again: thread/resume failed", code: "chat-not-resumed", values: { why: "thread/resume failed" } }]);
+
+            const notTaken = play([...begin(), ...threadStart()], {}, { failing: ["turn/start"] });
+            notTaken.chat.send("Hello");
+            await notTaken.until(() => turnEnds(notTaken.events).length === 1);
+            expect(turnEnds(notTaken.events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host did not take the player's words: turn/start failed", code: "words-not-taken", values: { why: "turn/start failed" } }]);
+        });
+
+        it("fails the turn whose effort Codex changes, and one it ends with a status and no words, each with its code", async () => {
+            const changed = notice("thread/settings/updated", { threadSettings: { model, effort: "high" } });
+            const switched = play([...begin(), ...threadStart(), ...turn("Hello", changed)], { effort: "low" });
+            switched.chat.send("Hello");
+            await switched.until(() => turnEnds(switched.events).length === 1);
+            expect(turnEnds(switched.events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host runs the effort high instead of low", code: "effort-switched", values: { effort: "high", asked: "low" } }]);
+
+            const stopped = play([...begin(), ...threadStart(), ...turn("Hello", { status: "failed", error: null })]);
+            stopped.chat.send("Hello");
+            await stopped.until(() => turnEnds(stopped.events).length === 1);
+            expect(turnEnds(stopped.events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ended the turn: failed", code: "turn-stopped", values: { why: "failed" } }]);
         });
 
         it("ends the chat when Codex is not ready within 60 seconds", async () => {
@@ -314,8 +345,8 @@ describe("the chat in Codex", () => {
             clock.advance(59_999);
             expect(events).toEqual([]);
             clock.advance(1);
-            const why = `the host was not ready to play with the model ${model} within 60 seconds`;
-            expect(events).toEqual([{ type: "turnEnd", reason: "failed", why }, { type: "ended", why }]);
+            const failure = { why: `the host was not ready to play with the model ${model} within 60 seconds`, code: "not-ready", values: { model, seconds: "60" } };
+            expect(events).toEqual([{ type: "turnEnd", reason: "failed", ...failure }, { type: "ended", ...failure }]);
             // Its input closed, it has ten seconds to end by itself before it is stopped.
             expect(host.inputClosed).toBe(true);
             clock.advance(9999);
@@ -329,13 +360,38 @@ describe("the chat in Codex", () => {
             const { chat, host, events, until } = play([...begin(), ...threadStart(), ...turn("Hello", delta("Fine"), changed, delta("leaked"))]);
             chat.send("Hello");
             await until(() => turnEnds(events).length === 1);
-            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: `the host runs the model gpt-6.1-sol instead of ${model}` }]);
+            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: `the host runs the model gpt-6.1-sol instead of ${model}`, code: "model-switched", values: { model: "gpt-6.1-sol", asked: model } }]);
             expect(events.filter((event) => event.type === "text").map((event) => event.type === "text" && event.text)).toEqual(["Fine"]);
             expect(host.written.filter((message) => message.method === "turn/interrupt")).toMatchObject([{ params: { threadId: thread, turnId: "turn_1" } }]);
         });
     });
 
     describe("the AI's prose and tools", () => {
+        it("never tells the notes Codex marks as its commentary, in pieces or whole: only the AI's answer", async () => {
+            const note = (id: string, text: string): FlowEntry[] => [
+                item("started", { type: "agentMessage", id, text: "", phase: "commentary" }),
+                delta(text, id),
+                item("completed", { type: "agentMessage", id, text, phase: "commentary" }),
+            ];
+            const flow = [
+                ...begin(),
+                ...threadStart(),
+                ...turn(
+                    "Hello",
+                    ...note("n1", "I look at the board first, without telling the threat."),
+                    item("started", { type: "agentMessage", id: "n2", text: "", phase: "commentary" }),
+                    item("completed", { type: "agentMessage", id: "n2", text: "The status shows a fork on c7.", phase: "commentary" }),
+                    item("started", { type: "agentMessage", id: "m1", text: "", phase: "final_answer" }),
+                    delta("I take on e5.", "m1"),
+                    item("completed", { type: "agentMessage", id: "m1", text: "I take on e5.", phase: "final_answer" }),
+                ),
+            ];
+            const { chat, events, until } = play(flow);
+            chat.send("Hello");
+            await until(() => turnEnds(events).length === 1);
+            expect(events.filter((event) => event.type === "text")).toEqual([{ type: "text", block: 0, text: "I take on e5." }]);
+        });
+
         it("tells Chesspal's commands by their own names, started and done, at the turn's end where Codex told no output of their code, and nothing of its warnings", async () => {
             const flow = loadFlow("codex/new");
             const { chat, events, until } = play(flow, { allowed: ["chesspal"] });
@@ -397,7 +453,7 @@ describe("the chat in Codex", () => {
             const { chat, events, until } = play([...begin(), ...threadStart(), ...turn("Hello", { status: "failed", error: { message: "You've hit your usage limit." } })]);
             chat.send("Hello");
             await until(() => turnEnds(events).length === 1);
-            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: "You've hit your usage limit." }]);
+            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: "You've hit your usage limit.", code: "host-said", values: { why: "You've hit your usage limit." } }]);
         });
 
         it("stops the turn, failed, where a tool the table does not allow ran without asking", async () => {
@@ -407,7 +463,9 @@ describe("the chat in Codex", () => {
             chat.send("Hello");
             await until(() => turnEnds(events).length === 1);
             expect(events.filter((event) => event.type === "tool").map((event) => event.type === "tool" && [event.kind, event.state])).toEqual([["shell", "started"], ["shell", "done"]]);
-            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use commandExecution" }]);
+            expect(turnEnds(events)).toEqual([
+                { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use commandExecution", code: "tool-unasked", values: { tool: "commandExecution" } },
+            ]);
             expect(host.written.some((message) => message.method === "turn/interrupt")).toBe(true);
             expect(events.some((event) => event.type === "text")).toBe(false);
         });
@@ -419,7 +477,13 @@ describe("the chat in Codex", () => {
             chat.send("Hello");
             await until(() => turnEnds(events).length === 1);
             expect(turnEnds(events)).toEqual([
-                { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: commandExecution read /etc/passwd, and the table lets the AI read only the chat's folder" },
+                {
+                    type: "turnEnd",
+                    reason: "failed",
+                    why: "the host ran a tool without asking: commandExecution read /etc/passwd, and the table lets the AI read only the chat's folder",
+                    code: "read-outside",
+                    values: { tool: "commandExecution", path: "/etc/passwd" },
+                },
             ]);
         });
 
@@ -434,7 +498,9 @@ describe("the chat in Codex", () => {
             };
 
             expect(await opened(tableKinds)).toEqual([{ type: "turnEnd", reason: "done" }]);
-            expect(await opened(["chesspal", "read", "web"])).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use webSearch" }]);
+            expect(await opened(["chesspal", "read", "web"])).toEqual([
+                { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use webSearch", code: "tool-unasked", values: { tool: "webSearch" } },
+            ]);
         });
 
         it("reads a picture Codex painted as failed only where it says its failure, whatever its status says", async () => {
@@ -509,7 +575,9 @@ describe("the chat in Codex", () => {
 
         it("fails the turn where the table does not allow a subagent", async () => {
             const { events } = await played(voice, tableKinds.filter((kind) => kind !== "agent"));
-            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use subAgentActivity" }]);
+            expect(turnEnds(events)).toEqual([
+                { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use subAgentActivity", code: "tool-unasked", values: { tool: "subAgentActivity" } },
+            ]);
         });
 
         it("holds what a subagent's thread ran without asking to the AI's limits, and never tells its words", async () => {
@@ -540,6 +608,8 @@ describe("the chat in Codex", () => {
                 type: "turnEnd",
                 reason: "failed",
                 why: "the host ran a tool without asking: the table does not let the AI use commandExecution",
+                code: "tool-unasked",
+                values: { tool: "commandExecution" },
             }]);
         });
     });
@@ -632,7 +702,7 @@ describe("the chat in Codex", () => {
             chat.interrupt();
             expect(host.written.filter((message) => message.method === "turn/interrupt").map((message) => message.params)).toEqual([{ threadId: thread, turnId: "turn_1" }]);
             clock.advance(10_000);
-            expect(events.slice(-2)).toEqual([{ type: "turnEnd", reason: "interrupted" }, { type: "ended", why: "the host did not stop its turn and was closed" }]);
+            expect(events.slice(-2)).toEqual([{ type: "turnEnd", reason: "interrupted" }, { type: "ended", why: "the host did not stop its turn and was closed", code: "not-stopped" }]);
             expect(host.stopped).toBe(true);
         });
 
@@ -687,8 +757,9 @@ describe("the chat in Codex", () => {
             host.complain("Error: stream disconnected before completion");
             host.complain("Reconnecting... 5/5");
             host.end("exit code 1");
-            const why = "the host's program ended (exit code 1): Error: stream disconnected before completion | Reconnecting... 5/5";
-            expect(events.slice(-2)).toEqual([{ type: "turnEnd", reason: "failed", why }, { type: "ended", why }]);
+            const said = "Error: stream disconnected before completion | Reconnecting... 5/5";
+            const failure = { why: `the host's program ended (exit code 1): ${said}`, code: "program-ended", values: { reason: "exit code 1", why: said } };
+            expect(events.slice(-2)).toEqual([{ type: "turnEnd", reason: "failed", ...failure }, { type: "ended", ...failure }]);
             expect(host.stops).toBe(0);
         });
 
@@ -761,6 +832,9 @@ describe("Codex as the table drives it", () => {
     it("says what a folder lacks for it, and how to mend it: its .codex/config.toml", () => {
         expect(codex.missing(folderWith(join(".codex", "config.toml")))).toBeUndefined();
         expect(codex.missing(makeTempFolder())).toContain("no .codex/config.toml");
+        // The file as the words name it, with forward slashes on every system.
+        expect(codex.lacking?.(folderWith(join(".codex", "config.toml")))).toBeUndefined();
+        expect(codex.lacking?.(makeTempFolder())).toMatchObject({ code: "no-server-file", values: { file: ".codex/config.toml", host: "Codex" } });
     });
 
     it("gives Codex the table's environment without what belongs to a Codex thread it runs in, in a copy", () => {

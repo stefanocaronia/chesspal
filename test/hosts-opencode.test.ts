@@ -199,8 +199,8 @@ describe("the chat in OpenCode", () => {
             const { chat, host, events, until } = play([...begin(), ...newSession(), ...turn("Hello", text("leaked"))], {}, { models: { [model]: "opencode/free" } });
             chat.send("Hello");
             await until(() => events.some((event) => event.type === "ended"));
-            const why = `the host was asked for the model ${model} and runs opencode/free`;
-            expect(events).toEqual([{ type: "turnEnd", reason: "failed", why }, { type: "ended", why }]);
+            const failure = { why: `the host was asked for the model ${model} and runs opencode/free`, code: "model-other", values: { asked: model, model: "opencode/free" } };
+            expect(events).toEqual([{ type: "turnEnd", reason: "failed", ...failure }, { type: "ended", ...failure }]);
             expect(host.written.some(isPrompt)).toBe(false);
             expect(host.inputClosed).toBe(true);
             expect(host.stopped).toBe(false);
@@ -210,13 +210,18 @@ describe("the chat in OpenCode", () => {
             const { chat, events, until } = play([...begin(), ...newSession()], {}, { failing: ["session/set_config_option"] });
             chat.send("Hello");
             await until(() => events.some((event) => event.type === "ended"));
-            expect(events.at(-1)).toEqual({ type: "ended", why: `the host did not take the model ${model}: session/set_config_option failed` });
+            expect(events.at(-1)).toEqual({
+                type: "ended",
+                why: `the host did not take the model ${model}: session/set_config_option failed`,
+                code: "model-not-taken",
+                values: { model, why: "session/set_config_option failed" },
+            });
         });
 
         it("ends the chat when the agent opens no session, saying why", async () => {
             const { events, until } = play(begin(), {}, { failing: ["session/new"] });
             await until(() => events.some((event) => event.type === "ended"));
-            expect(events).toEqual([{ type: "ended", why: "the host did not open the chat: session/new failed" }]);
+            expect(events).toEqual([{ type: "ended", why: "the host did not open the chat: session/new failed", code: "chat-not-opened", values: { why: "session/new failed" } }]);
         });
 
         it("ends the chat when the agent is not signed in, saying how to sign it in", async () => {
@@ -225,7 +230,12 @@ describe("the chat in OpenCode", () => {
                 msg: { jsonrpc: "2.0", id: 2, error: { code: -32000, message: "Authentication required" } },
             }]);
             await until(() => events.some((event) => event.type === "ended"));
-            expect(events).toEqual([{ type: "ended", why: "the host did not open the chat: Authentication required: sign in from OpenCode itself, then try again", code: "signin" }]);
+            expect(events).toEqual([{
+                type: "ended",
+                why: "the host did not open the chat: Authentication required: sign in from OpenCode itself, then try again",
+                code: "signin",
+                values: { host: "OpenCode", why: "Authentication required" },
+            }]);
         });
 
         it("ends the chat when the agent is not ready within 60 seconds", async () => {
@@ -236,8 +246,8 @@ describe("the chat in OpenCode", () => {
             clock.advance(59_999);
             expect(events).toEqual([]);
             clock.advance(1);
-            const why = `the host was not ready to play with the model ${model} within 60 seconds`;
-            expect(events).toEqual([{ type: "turnEnd", reason: "failed", why }, { type: "ended", why }]);
+            const failure = { why: `the host was not ready to play with the model ${model} within 60 seconds`, code: "not-ready", values: { model, seconds: "60" } };
+            expect(events).toEqual([{ type: "turnEnd", reason: "failed", ...failure }, { type: "ended", ...failure }]);
             expect(host.inputClosed).toBe(true);
             clock.advance(10_000);
             expect(host.stopped).toBe(true);
@@ -249,7 +259,7 @@ describe("the chat in OpenCode", () => {
             const { chat, host, events, until } = play(flow);
             chat.send("Hello");
             await until(() => turnEnds(events).length === 1);
-            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: `the host runs the model opencode/free instead of ${model}` }]);
+            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: `the host runs the model opencode/free instead of ${model}`, code: "model-switched", values: { model: "opencode/free", asked: model } }]);
             expect(events.filter((event) => event.type === "text").map((event) => event.type === "text" && event.text)).toEqual(["Fine"]);
             expect(host.written).toContainEqual({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "ses_1" } });
             expect(host.written.filter(isModelSetting)).toHaveLength(2);
@@ -328,18 +338,30 @@ describe("the chat in OpenCode", () => {
                 return turnEnds(events);
             };
 
-            const failed = (why: string): HostEvent[] => [{ type: "turnEnd", reason: "failed", why: `the host ran a tool without asking: ${why}` }];
+            const failed = (tool: string): HostEvent[] => [{ type: "turnEnd", reason: "failed", why: `the host ran a tool without asking: the table does not let the AI use ${tool}`, code: "tool-unasked", values: { tool } }];
 
-            expect(await ran({ name: "bash", kind: "execute", rawInput: { command: "curl example.com" } })).toEqual(failed("the table does not let the AI use bash"));
-            expect(await ran({ name: "shell", kind: "execute", rawInput: { command: "curl example.com" } })).toEqual(failed("the table does not let the AI use shell"));
-            expect(await ran({ name: "webfetch", kind: "fetch", rawInput: { url: "https://example.com" } })).toEqual(failed("the table does not let the AI use webfetch"));
-            expect(await ran({ name: "read", kind: "read", rawInput: { filePath: "/home/player/.ssh/id_rsa" } })).toEqual(
-                failed("read read /home/player/.ssh/id_rsa, and the table lets the AI read only the chat's folder"),
-            );
+            expect(await ran({ name: "bash", kind: "execute", rawInput: { command: "curl example.com" } })).toEqual(failed("bash"));
+            expect(await ran({ name: "shell", kind: "execute", rawInput: { command: "curl example.com" } })).toEqual(failed("shell"));
+            expect(await ran({ name: "webfetch", kind: "fetch", rawInput: { url: "https://example.com" } })).toEqual(failed("webfetch"));
+            expect(await ran({ name: "read", kind: "read", rawInput: { filePath: "/home/player/.ssh/id_rsa" } })).toEqual([{
+                type: "turnEnd",
+                reason: "failed",
+                why: "the host ran a tool without asking: read read /home/player/.ssh/id_rsa, and the table lets the AI read only the chat's folder",
+                code: "read-outside",
+                values: { tool: "read", path: "/home/player/.ssh/id_rsa" },
+            }]);
             const code = { name: "execute", kind: "other", rawInput: { code: "await tools.chesspal.status(); await tools.jira.search();" } };
-            expect(await ran(code)).toEqual(failed("the table does not let the AI use execute"));
+            // A read that names no path is one outside: its own code, as there is no path to say.
+            expect(await ran({ name: "read", kind: "read", rawInput: {} })).toEqual([{
+                type: "turnEnd",
+                reason: "failed",
+                why: "the host ran a tool without asking: read read a path it did not say, and the table lets the AI read only the chat's folder",
+                code: "read-unsaid",
+                values: { tool: "read" },
+            }]);
+            expect(await ran(code)).toEqual(failed("execute"));
             const metadata = { rawOutput: { metadata: { toolCalls: [{ tool: "chesspal.status", status: "completed" }, { tool: "jira.search", status: "completed" }] } } };
-            expect(await ran({ ...code, rawInput: { code: "await tools.chesspal.status();" } }, metadata)).toEqual(failed("the table does not let the AI use jira.search"));
+            expect(await ran({ ...code, rawInput: { code: "await tools.chesspal.status();" } }, metadata)).toEqual(failed("jira.search"));
         });
 
         it("lets a tool run that the table allowed when asked, or of a kind it allows, reading inside the folder", async () => {
@@ -367,15 +389,20 @@ describe("the chat in OpenCode", () => {
         });
 
         it("fails a turn the agent stops short, in words a player reads, or with the agent's error", async () => {
-            const flow = [...begin(), ...newSession(), ...turn("Hello", "max_tokens"), ...turn("Again", "something_new")];
+            const turns = [["Hello", "max_tokens"], ["Again", "max_turn_requests"], ["Once more", "refusal"], ["Last", "something_new"]] as [string, string][];
+            const flow = [...begin(), ...newSession(), ...turns.flatMap(([words, reason]) => turn(words, reason))];
             const { chat, events, until } = play(flow);
-            chat.send("Hello");
-            await until(() => turnEnds(events).length === 1);
-            chat.send("Again");
-            await until(() => turnEnds(events).length === 2);
+
+            for (const [index, [words]] of turns.entries()) {
+                chat.send(words);
+                await until(() => turnEnds(events).length === index + 1);
+            }
+
             expect(turnEnds(events)).toEqual([
-                { type: "turnEnd", reason: "failed", why: "the AI's answer reached the longest its model may write" },
-                { type: "turnEnd", reason: "failed", why: "the host stopped the turn: something_new" },
+                { type: "turnEnd", reason: "failed", why: "the AI's answer reached the longest its model may write", code: "answer-too-long" },
+                { type: "turnEnd", reason: "failed", why: expect.any(String), code: "too-many-steps" },
+                { type: "turnEnd", reason: "failed", why: expect.any(String), code: "model-refused" },
+                { type: "turnEnd", reason: "failed", why: "the host stopped the turn: something_new", code: "turn-stopped", values: { why: "something_new" } },
             ]);
         });
     });
@@ -449,9 +476,11 @@ describe("the chat in OpenCode", () => {
         it("holds a tool the subagent ran without asking to the AI's limits: a shell, or any read of a file, fails the turn", async () => {
             const any = { agent: "general", prompt: "Bertoldo" };
             expect(await childRuns(any, { name: "execute", rawInput: { code: "return await tools.chesspal.view({ as: 'Bertoldo' });" } })).toEqual([{ type: "turnEnd", reason: "done" }]);
-            expect(await childRuns(any, { name: "bash", rawInput: { command: "dir" } })).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use bash" }]);
+            expect(await childRuns(any, { name: "bash", rawInput: { command: "dir" } })).toEqual([
+                { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use bash", code: "tool-unasked", values: { tool: "bash" } },
+            ]);
             const read = (path: string): Promise<HostEvent[]> => childRuns(any, { name: "read", rawInput: { filePath: path } });
-            const refused = [{ type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use read" }];
+            const refused = [{ type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use read", code: "tool-unasked", values: { tool: "read" } }];
             expect(await read("/home/player/.ssh/id_rsa")).toEqual(refused);
             expect(await read(join(folder, "games", "a.json"))).toEqual(refused);
         });
@@ -462,6 +491,8 @@ describe("the chat in OpenCode", () => {
                 type: "turnEnd",
                 reason: "failed",
                 why: "the host ran a tool without asking: the table does not let the AI use subagent",
+                code: "tool-unasked",
+                values: { tool: "subagent" },
             }]);
 
             const flow = [
@@ -476,7 +507,7 @@ describe("the chat in OpenCode", () => {
             const { chat, events, until } = play(flow, { allowed: tableKinds });
             chat.send("Hello");
             await until(() => turnEnds(events).length === 1);
-            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ran a subagent the table did not let the AI start" }]);
+            expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ran a subagent the table did not let the AI start", code: "agent-unasked" }]);
             expect(events.filter((event) => event.type === "text")).toEqual([]);
         });
     });
@@ -582,7 +613,7 @@ describe("the chat in OpenCode", () => {
                 hostTurn,
                 { type: "tool", id: "sh-1", name: "bash", kind: "shell", state: "started" },
                 { type: "tool", id: "sh-1", name: "bash", kind: "shell", state: "done" },
-                { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use bash" },
+                { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use bash", code: "tool-unasked", values: { tool: "bash" } },
             ]);
             expect(host.written.filter((message) => message.method === "session/cancel")).toHaveLength(2);
             clock.advance(silence);
@@ -766,7 +797,7 @@ describe("the chat in OpenCode", () => {
             chat.interrupt();
             expect(host.written.filter((message) => message.method === "session/cancel")).toEqual([{ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "ses_1" } }]);
             clock.advance(10_000);
-            expect(events.slice(-2)).toEqual([{ type: "turnEnd", reason: "interrupted" }, { type: "ended", why: "the host did not stop its turn and was closed" }]);
+            expect(events.slice(-2)).toEqual([{ type: "turnEnd", reason: "interrupted" }, { type: "ended", why: "the host did not stop its turn and was closed", code: "not-stopped" }]);
             expect(host.stopped).toBe(true);
         });
 
@@ -777,8 +808,9 @@ describe("the chat in OpenCode", () => {
             host.complain("Error: no provider is signed in");
             host.complain("Run opencode auth login");
             host.end("exit code 1");
-            const why = "the host's program ended (exit code 1): Error: no provider is signed in | Run opencode auth login";
-            expect(events.slice(-2)).toEqual([{ type: "turnEnd", reason: "failed", why }, { type: "ended", why }]);
+            const written = "Error: no provider is signed in | Run opencode auth login";
+            const failure = { why: `the host's program ended (exit code 1): ${written}`, code: "program-ended", values: { reason: "exit code 1", why: written } };
+            expect(events.slice(-2)).toEqual([{ type: "turnEnd", reason: "failed", ...failure }, { type: "ended", ...failure }]);
             expect(host.stops).toBe(0);
         });
 
@@ -874,7 +906,9 @@ describe("OpenCode with the server and the instructions of who opens the chat", 
             ["execute", "chesspal"],
             ["execute", "other"],
         ]);
-        expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use execute" }]);
+        expect(turnEnds(events)).toEqual([
+            { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use execute", code: "tool-unasked", values: { tool: "execute" } },
+        ]);
     });
 
     it("refuses a server whose name OpenCode would change in its tools' names, before starting any process", () => {
@@ -928,6 +962,8 @@ describe("OpenCode as the table drives it", () => {
     it("says what a folder lacks for it, and how to mend it: its opencode.json", () => {
         expect(driver.missing(folderWith("opencode.json"))).toBeUndefined();
         expect(driver.missing(makeTempFolder())).toContain("no opencode.json");
+        expect(driver.lacking?.(folderWith("opencode.json"))).toBeUndefined();
+        expect(driver.lacking?.(makeTempFolder())).toMatchObject({ code: "no-server-file", values: { file: "opencode.json", host: "OpenCode" } });
     });
 
     it("gives OpenCode the table's environment without what belongs to another OpenCode chat or to a shell, nor the player's Claude Code instructions, in a copy", () => {

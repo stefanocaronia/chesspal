@@ -62,7 +62,7 @@ describe("the chat in Antigravity", () => {
         const { chat, events, until } = play(flows.prose(), {}, { failing: ["session/set_model"] });
         chat.send("Hello");
         await until(() => events.some((event) => event.type === "ended"));
-        expect(events.at(-1)).toEqual({ type: "ended", why: `the host did not take the model ${model}: session/set_model failed` });
+        expect(events.at(-1)).toEqual({ type: "ended", why: `the host did not take the model ${model}: session/set_model failed`, code: "model-not-taken", values: { model, why: "session/set_model failed" } });
     });
 
     it("never sends words while a turn runs, which the agent would take to steer it: the next words wait for the turn's end", async () => {
@@ -113,7 +113,9 @@ describe("the chat in Antigravity", () => {
             ["write_file", "write"],
             ["call_mcp_tool", "other"],
         ]);
-        expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use call_mcp_tool" }]);
+        expect(turnEnds(events)).toEqual([
+            { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use call_mcp_tool", code: "tool-unasked", values: { tool: "call_mcp_tool" } },
+        ]);
         expect(events.filter((event) => event.type === "permission")).toEqual([]);
     });
 
@@ -222,10 +224,16 @@ describe("the chat in Antigravity", () => {
         });
 
         it("refuses a timer with any field beside its wait and its words, as one that repeats, and a look at a task by an action not seen", async () => {
-            const stopped = (name: string): HostEvent[] => [{ type: "turnEnd", reason: "failed", why: `the host ran a tool without asking: the table does not let the AI use ${name}` }];
+            const stopped = (name: string): HostEvent[] => [{ type: "turnEnd", reason: "failed", why: `the host ran a tool without asking: the table does not let the AI use ${name}`, code: "tool-unasked", values: { tool: name } }];
             expect((await waited("schedule", { DurationSeconds: 10, Prompt: "Check again.", Recurring: true })).ends).toEqual(stopped("schedule"));
             expect((await waited("schedule", { DurationSeconds: "10", Prompt: "Check again." })).ends).toEqual(stopped("schedule"));
             expect((await waited("manage_task", { Action: "cancel", TaskId: `${session}/task-40` })).ends).toEqual(stopped("manage_task"));
+            expect((await waited("manage_task", { Action: "kill", TaskId: "another-session/task-40" })).ends).toEqual(stopped("manage_task"));
+            expect((await waited("manage_task", { Action: "kill" })).ends).toEqual(stopped("manage_task"));
+        });
+
+        it("lets the AI end a task of its own chat, as its timer once the subagent answered", async () => {
+            expect((await waited("manage_task", { Action: "kill", TaskId: `${session}/task-4` })).ends).toEqual([{ type: "turnEnd", reason: "done" }]);
         });
 
         it("holds what is not the chat's own to the table's limits: another chat's answers, another server, another action", async () => {
@@ -246,6 +254,8 @@ describe("the chat in Antigravity", () => {
                 type: "turnEnd",
                 reason: "failed",
                 why: `the host ran a tool without asking: read_file read ${answers("another-chat")}, and the table lets the AI read only the chat's folder`,
+                code: "read-outside",
+                values: { tool: "read_file", path: answers("another-chat") },
             }]);
         });
     });
@@ -262,6 +272,7 @@ describe("the chat in Antigravity", () => {
             type: "ended",
             why: "the host did not open the chat: Authentication required: open Antigravity on this computer and sign in there, then try again",
             code: "signin",
+            values: { host: "Antigravity", why: "Authentication required" },
         });
     });
 
@@ -358,7 +369,9 @@ describe("Antigravity with the server and the instructions of who opens the chat
             ["update_steps", "chesspal"],
             ["call_mcp_tool", "other"],
         ]);
-        expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use call_mcp_tool" }]);
+        expect(turnEnds(events)).toEqual([
+            { type: "turnEnd", reason: "failed", why: "the host ran a tool without asking: the table does not let the AI use call_mcp_tool", code: "tool-unasked", values: { tool: "call_mcp_tool" } },
+        ]);
     });
 
     it("allows at once each call of a tool of the server it asks a permission for, for this once", async () => {
@@ -403,9 +416,11 @@ describe("Antigravity as the table drives it", () => {
 
         try {
             expect(driver.missing(folder)).toContain(".gemini/config/mcp_config.json");
+            expect(driver.lacking?.(folder)).toMatchObject({ code: "no-home-server-file", values: { file: ".gemini/config/mcp_config.json", host: "Antigravity" } });
             mkdirSync(join(home, ".gemini", "config"), { recursive: true });
             writeFileSync(join(home, ".gemini", "config", "mcp_config.json"), "{}");
             expect(driver.missing(folder)).toBeUndefined();
+            expect(driver.lacking?.(folder)).toBeUndefined();
         } finally {
             vi.unstubAllEnvs();
         }

@@ -114,6 +114,30 @@ describe("process", () => {
         }
     }, 15_000);
 
+    it("on an exception nobody caught closes the input of the programs still at work itself, so that one that ends at its input's end is never stopped", async () => {
+        await childrenEnded("the test", 10_000, () => undefined, { every: 10 });
+        const child = node("process.stdin.on('data', () => undefined); process.stdin.on('end', () => process.exit(0)); console.log('ready');");
+        const lines: string[] = [];
+        child.onLine((line) => lines.push(line));
+        const ended: string[] = [];
+        child.onEnd((reason) => ended.push(reason));
+        await until(() => lines.length > 0);
+        const logged: string[] = [];
+        const exits: number[] = [];
+        const before = process.listeners("uncaughtException");
+        const unguard = guardProcess("chesspal table", "the table", (line) => logged.push(line), () => undefined, (code) => exits.push(code), 10_000);
+
+        try {
+            const thrown = process.listeners("uncaughtException").find((one) => !before.includes(one));
+            thrown?.(new Error("broken"), "uncaughtException");
+            await until(() => exits.length > 0);
+            expect(ended).toEqual(["exit code 0"]);
+            expect(logged[1]).toMatch(/The programs the table started ended by themselves/);
+        } finally {
+            unguard();
+        }
+    }, 15_000);
+
     it("tells its end once, with the exit code", async () => {
         const child = node("process.exit(3);");
         const ends: string[] = [];

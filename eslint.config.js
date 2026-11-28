@@ -191,8 +191,8 @@ export default [
                 patterns: [
                     { regex: "^\\.\\./\\.\\./(?!version\\.ts$)", message: "The hosts module imports nothing of the other modules, but ../../version.ts." },
                     {
-                        regex: "^\\.\\./(?!(?:chat|lines|names|paths|process|program|state|trace)\\.ts$)[^/]+$",
-                        message: "A driver shares only chat.ts, lines.ts, names.ts, paths.ts, process.ts, program.ts, state.ts and trace.ts of src/hosts.",
+                        regex: "^\\.\\./(?!(?:chat|failures|lines|names|paths|process|program|state|trace)\\.ts$)[^/]+$",
+                        message: "A driver shares only chat.ts, failures.ts, lines.ts, names.ts, paths.ts, process.ts, program.ts, state.ts and trace.ts of src/hosts.",
                     },
                     ...boundaries.filter((boundary) => boundary !== boundaries[1]),
                 ],

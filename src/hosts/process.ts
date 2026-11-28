@@ -10,6 +10,8 @@ const outputWait = 2000;
 const killAfter = 3000;
 // The processes started by lines that have not exited, by pid, with their program's name, for the log of an exit that stops them.
 const lineProcesses = new Map<number, string>();
+// How to close the input of each process started by lines still at work, which an error nobody caught asks to end so before the exit.
+const atWork = new Set<() => void>();
 
 /** A process that speaks by lines on its input and output. */
 export interface LineProcess
@@ -161,8 +163,8 @@ export async function childrenEnded(name: string, within: number, log: (line: st
 
 /**
  * In a process of Chesspal that lasts, as `chesspal table` (`command`), which the log calls `name` (the table): a promise that failed with nobody to catch it is
- * logged, and the process goes on; an exception nobody caught is logged, `cleanup` runs, the processes it started have `programsWait` ms to end by
- * themselves, as childrenEnded, and the process ends with 1. What takes the guard away.
+ * logged, and the process goes on; an exception nobody caught is logged, `cleanup` runs, the processes started by lines still at work have their input
+ * closed, they all have `programsWait` ms to end by themselves, as childrenEnded, and the process ends with 1. What takes the guard away.
  */
 export function guardProcess(command: string, name: string, log: (line: string) => void, cleanup: () => void, exit: (code: number) => void, programsWait: number): () => void
 {
@@ -187,6 +189,8 @@ export function guardProcess(command: string, name: string, log: (line: string) 
             log(`${command}: ${name} could not clean up after the error. ${said(failed)}`);
         }
 
+        // Each program still at work asked to end as a client does, by closing its input: one saving the player's sign-in finishes first.
+        atWork.forEach((closeInput) => closeInput());
         void childrenEnded(name, programsWait, log).then(() => exit(1), () => exit(1));
     };
 
@@ -260,10 +264,21 @@ export function startLineProcess(command: string, args: string[], options: { cwd
         lineProcesses.set(pid, programName(command, args));
     }
 
+    const closeInput = (): void => {
+        if (child.stdin.writable) {
+            child.stdin.end();
+        }
+    };
+
+    if (pid !== undefined) {
+        atWork.add(closeInput);
+    }
+
     child.stdin.on("error", () => undefined);
     child.on("error", (error) => end(error.message));
     child.on("exit", (code, signal) => {
         lineProcesses.delete(pid ?? 0);
+        atWork.delete(closeInput);
         exit(signal ?? `exit code ${String(code)}`);
     });
     return {
@@ -273,11 +288,7 @@ export function startLineProcess(command: string, args: string[], options: { cwd
                 child.stdin.write(`${line}\n`);
             }
         },
-        closeInput: () => {
-            if (child.stdin.writable) {
-                child.stdin.end();
-            }
-        },
+        closeInput,
         onLine: (listener) => readLines(child.stdout, listener),
         onEnd: (listener) => {
             endListener = listener;

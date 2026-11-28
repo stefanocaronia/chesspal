@@ -4,7 +4,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type AcpHost, acpModels, kindOfCall, openAcp, pathsOfCall } from "../acp/index.ts";
-import type { HostDriver, ToolKind } from "../chat.ts";
+import type { Failure, HostDriver, ToolKind } from "../chat.ts";
+import { noHomeServerFile } from "../failures.ts";
 import { hosts } from "../names.ts";
 import { fileOnPath, type FoundProgram, isFile } from "../program.ts";
 
@@ -33,9 +34,11 @@ const ownPlan = ["update_steps"];
 // What the AI may do with the subagents it started; any subagent it starts is of kind agent, whatever its name.
 const agentActions = ["list", "kill"];
 // How the AI waits for a subagent it started, as agy 1.5.17 was seen to: a timer that wakes it once, its fields those alone (one that repeats would
-// spend the player's quota by itself); and a look at a subagent's task, by the actions seen, which change nothing.
+// spend the player's quota by itself); a look at a subagent's task, which changes nothing; and the end of a task of its own chat, as of its timer once the
+// subagent answered.
 const timerFields = ["DurationSeconds", "Prompt"];
 const taskActions = ["status"];
+const ownTaskActions = ["kill"];
 
 // The description of a tool of the chesspal server, which Antigravity keeps in its own folder and reads before it calls one.
 function chesspalDescription(server: string): RegExp
@@ -58,10 +61,8 @@ export const antigravityAcp: AcpHost = {
 /** Antigravity as the table drives it: the model a new chat proposes is the first Antigravity lists. */
 export const antigravity: HostDriver = {
     open: (options) => openAcp(options, antigravityAcp),
-    missing: () =>
-        isFile(join(homedir(), ".gemini", "config", "mcp_config.json"))
-            ? undefined
-            : "Your home has no .gemini/config/mcp_config.json, which tells Antigravity how to start Chesspal's server: run `chesspal init` in this folder, then try again.",
+    missing: () => lacking()?.why,
+    lacking: () => lacking(),
     program: antigravityProgram,
     environment: (environment) => Object.fromEntries(Object.entries(environment).filter(([name]) => !dropped.test(name))),
     models: (options) => acpModels(options, antigravityAcp),
@@ -69,6 +70,12 @@ export const antigravity: HostDriver = {
     efforts: [],
     effortsOnceChosen: true,
 };
+
+/** What Antigravity lacks, whatever the chat's folder: the file of the player's home that names Chesspal's server. */
+function lacking(): Failure | undefined
+{
+    return isFile(join(homedir(), ".gemini", "config", "mcp_config.json")) ? undefined : noHomeServerFile(".gemini/config/mcp_config.json", hosts.antigravity.name);
+}
 
 /** Antigravity's own program, never a shim that needs a shell: the first found in a folder of the PATH, then where its installer puts it in the player's home. */
 function antigravityProgram(environment: NodeJS.ProcessEnv, platform: string, home: string): FoundProgram | undefined
@@ -120,8 +127,8 @@ function toolOf(call: Record<string, unknown>, session: string | undefined, serv
 /**
  * A call of Antigravity's own read from its input, by the fields agy 1.5.17 gives: a tool of the chesspal server is chesspal's, any other server's of kind
  * other; reading a tool's description, or what a tool of this chat answered, which Antigravity keeps in its own folder, is chesspal's; any subagent,
- * listing or stopping them, a timer that wakes the AI once and a look at a subagent's task, are the agent's. Where its input names them otherwise, the
- * call is of kind other, never allowed.
+ * listing or stopping them, a timer that wakes the AI once, a look at a subagent's task and the end of a task of its own chat, are the agent's. Where its
+ * input names them otherwise, the call is of kind other, never allowed.
  */
 function toolOfInput(name: string, call: Record<string, unknown>, session: string | undefined, server: string): { name: string; kind: ToolKind; }
 {
@@ -145,8 +152,13 @@ function toolOfInput(name: string, call: Record<string, unknown>, session: strin
         return { name, kind: once ? "agent" : "other" };
     }
 
-    const actions = name === "manage_task" ? taskActions : agentActions;
-    return { name, kind: typeof input.Action === "string" && actions.includes(input.Action) ? "agent" : "other" };
+    if (name === "manage_task") {
+        const own = session !== undefined && typeof input.TaskId === "string" && input.TaskId.startsWith(`${session}/`);
+        const actions = own ? [...taskActions, ...ownTaskActions] : taskActions;
+        return { name, kind: typeof input.Action === "string" && actions.includes(input.Action) ? "agent" : "other" };
+    }
+
+    return { name, kind: typeof input.Action === "string" && agentActions.includes(input.Action) ? "agent" : "other" };
 }
 
 /** Whether a path is where Antigravity keeps what a tool of the chat's session answered: .gemini/antigravity-cli/brain/<session>/.system_generated/steps/<n>/output.txt. */

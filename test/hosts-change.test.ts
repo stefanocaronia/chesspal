@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type ChatOptions, type HostChat, hostDriver, type HostEvent, openHostChat, proposedModel } from "../src/hosts/index.ts";
+import { hiddenValue, withoutSecrets } from "../src/hosts/trace.ts";
 import { fakeAgent, promptWords } from "./hosts/fake-agent.ts";
 import { fakeCodex, isTurnStart, threadOfFlow, turnWords } from "./hosts/fake-codex.ts";
 import { type FakeHost, fakeHost, type FlowEntry, listen, loadFlow, manualClock, playerWords, ticksUntil, turnEnds } from "./hosts/fake-host.ts";
@@ -97,8 +98,8 @@ describe("another model in an open chat", () => {
             await new Promise((resolve) => setImmediate(resolve));
             expect(host.written.filter((line) => line.type === "user")).toHaveLength(1);
             clock.advance(30_000);
-            const why = "the host did not confirm the model sonnet within 30 seconds";
-            expect(events.slice(-2)).toEqual([{ type: "turnEnd", reason: "failed", why }, { type: "ended", why }]);
+            const failure = { why: "the host did not confirm the model sonnet within 30 seconds", code: "model-not-confirmed", values: { model: "sonnet", seconds: "30" } };
+            expect(events.slice(-2)).toEqual([{ type: "turnEnd", reason: "failed", ...failure }, { type: "ended", ...failure }]);
         });
 
         it("goes on with the model taken and the effort it ran before when the host does not take the effort", async () => {
@@ -151,7 +152,7 @@ describe("another model in an open chat", () => {
 
             chat.setModel?.("opus");
             await until((all) => all.some((event) => event.type === "ended"));
-            expect(events.at(-1)).toEqual({ type: "ended", why: "the host was asked for the model opus and runs claude-fable-5" });
+            expect(events.at(-1)).toEqual({ type: "ended", why: "the host was asked for the model opus and runs claude-fable-5", code: "model-other", values: { asked: "opus", model: "claude-fable-5" } });
         });
 
         it("is refused once the chat ended, and for a name the program could read as an option", async () => {
@@ -301,7 +302,13 @@ describe("another model in an open chat", () => {
             await until((all) => turnEnds(all).length === 1);
             chat.send(second);
             await until((all) => turnEnds(all).length === 2);
-            expect(turnEnds(events)[1]).toEqual({ type: "turnEnd", reason: "failed", why: "the host runs the model gpt-5.6-luna instead of gpt-6-luna" });
+            expect(turnEnds(events)[1]).toEqual({
+                type: "turnEnd",
+                reason: "failed",
+                why: "the host runs the model gpt-5.6-luna instead of gpt-6-luna",
+                code: "model-switched",
+                values: { model: "gpt-5.6-luna", asked: "gpt-6-luna" },
+            });
         });
 
         it("is refused while a turn runs", async () => {
@@ -383,8 +390,8 @@ describe("a player not signed in to the host", () => {
         chat.send(playerWords(flow)[0]!);
         await until((all) => all.some((event) => event.type === "ended"));
 
-        const why = "Claude Code is not signed in on this computer: sign in to Claude Code, then open the chat again";
-        expect(events.filter((event) => event.type !== "session")).toEqual([{ type: "turnEnd", reason: "failed", why, code: "signin" }, { type: "ended", why, code: "signin" }]);
+        const failure = { why: "Claude Code is not signed in on this computer: sign in to Claude Code, then open the chat again", code: "signin", values: { host: "Claude Code" } };
+        expect(events.filter((event) => event.type !== "session")).toEqual([{ type: "turnEnd", reason: "failed", ...failure }, { type: "ended", ...failure }]);
         expect(JSON.stringify(events)).not.toMatch(/login|terminal/i);
         // Let go to end by itself, as one saving the player's login: never stopped at once.
         expect(host.inputClosed).toBe(true);
@@ -408,7 +415,7 @@ describe("a player not signed in to the host", () => {
         chat.send(playerWords(flow)[0]!);
         await until((all) => turnEnds(all).length === 1);
 
-        expect(events.filter((event) => event.type !== "session")).toEqual([{ type: "turnEnd", reason: "failed", why: limit }]);
+        expect(events.filter((event) => event.type !== "session")).toEqual([{ type: "turnEnd", reason: "failed", why: limit, code: "host-said", values: { why: limit } }]);
         expect(host.stopped).toBe(false);
     });
 
@@ -427,8 +434,9 @@ describe("a player not signed in to the host", () => {
         chat.send("Hello");
         await until((all) => all.some((event) => event.type === "ended"));
 
-        const why = "Authentication required: sign in from OpenCode itself, then try again";
-        expect(events.filter((event) => event.type !== "session")).toEqual([{ type: "turnEnd", reason: "failed", why, code: "signin" }, { type: "ended", why, code: "signin" }]);
+        // The code says so, and the host's own words travel as a value.
+        const failure = { why: "Authentication required: sign in from OpenCode itself, then try again", code: "signin", values: { host: "OpenCode", why: "Authentication required" } };
+        expect(events.filter((event) => event.type !== "session")).toEqual([{ type: "turnEnd", reason: "failed", ...failure }, { type: "ended", ...failure }]);
     });
 
     it("in OpenCode, a provider's key refused is a failed turn, never a sign-in to OpenCode; in Antigravity, whose own error is not known, the same words are", async () => {
@@ -436,7 +444,7 @@ describe("a player not signed in to the host", () => {
         const openCode = chatOn("openCode", fakeAgent(refusedTurn(revoked)), { model: "anthropic/x" });
         openCode.chat.send("Hello");
         await openCode.until((all) => turnEnds(all).length === 1);
-        expect(openCode.events.filter((event) => event.type !== "session")).toEqual([{ type: "turnEnd", reason: "failed", why: revoked.message }]);
+        expect(openCode.events.filter((event) => event.type !== "session")).toEqual([{ type: "turnEnd", reason: "failed", why: revoked.message, code: "host-said", values: { why: revoked.message } }]);
 
         const antigravity = openHostChat("antigravity", { folder, program: { command: "agy", args: [] }, model: "anthropic/x", allowed: ["chesspal"], environment: {}, start: fakeAgent(refusedTurn(revoked)).start });
         const heard = listen(antigravity!);
@@ -584,6 +592,19 @@ describe("a trace of the host's lines", () => {
         second.chat.send(playerWords(flow)[0]!);
         await second.until((all) => turnEnds(all).length === 1);
         expect(readFileSync(trace, "utf8").split("\n").filter((line) => line.includes('"warning"'))).toHaveLength(1);
+    });
+
+    it("hides the values of every env, an object's or ACP's list of name and value, and the account's email and ids; any other line kept as it is", () => {
+        const acp = { id: 3, method: "session/new", params: { cwd: "/players/test", mcpServers: [{ name: "notes", command: "notes-mcp", args: [], env: [{ name: "NOTES_TOKEN", value: "token-secret" }] }] } };
+        expect(JSON.parse(withoutSecrets(JSON.stringify(acp)))).toEqual({ ...acp, params: { ...acp.params, mcpServers: [{ ...acp.params.mcpServers[0], env: [{ name: "NOTES_TOKEN", value: hiddenValue }] }] } });
+        const codexConfig = { id: 3, result: { config: { mcp_servers: { notes: { command: "notes-mcp", env: { NOTES_TOKEN: "token-secret" } } } } } };
+        expect(JSON.parse(withoutSecrets(JSON.stringify(codexConfig)))).toEqual({ id: 3, result: { config: { mcp_servers: { notes: { command: "notes-mcp", env: { NOTES_TOKEN: hiddenValue } } } } } });
+        const account = { id: 2, result: { account: { email: "player@example.com", planType: "plus" }, userId: null, workspaceRouting: { chatgptAccountId: "account-secret" } } };
+        expect(JSON.parse(withoutSecrets(JSON.stringify(account)))).toEqual({ id: 2, result: { account: { email: hiddenValue, planType: "plus" }, userId: null, workspaceRouting: { chatgptAccountId: hiddenValue } } });
+
+        for (const line of ['{ "id": 4, "result": {} }', 'not JSON "env" "email"', "a line on stderr"]) {
+            expect(withoutSecrets(line)).toBe(line);
+        }
     });
 
     it("never stops the chat where its file cannot be written", async () => {
