@@ -588,7 +588,7 @@ describe("the opponent's helpers the table runs itself", () => {
         expect(gameInAnalysis(gameFolder(home))?.analyst?.game).toBe(game);
     }, 30_000);
 
-    it("goes over a game brought with the opponent at the table, rings it at the end with where the review is, and tells the pages", async () => {
+    it("goes over a game brought with the opponent at the table, tells it where the review is with the player's next words, and tells the pages", async () => {
         const { table, home, ai } = await drivenTable();
         saveProfileSettings(home, activeProfile(home).id, { [pageChat]: true, claudeModel: "sonnet", claudeEffort: "high" });
         await opened(table.url);
@@ -614,6 +614,11 @@ describe("the opponent's helpers the table runs itself", () => {
         const told = page.events.length;
 
         done.open();
+        await until(() => analysts(ai)[0]!.closed);
+        await pause(200);
+        // The news never wakes the opponent by itself: it comes with the player's next words.
+        expect(opponent.sent).toHaveLength(1);
+        await posted(table.url, "/api/message", { text: "So?" });
         await until(() => opponent.sent.length === 2 && opponent.idle());
         expect(opponent.sent[1]!.split("\n")[0]).toBe(
             `The analyst has gone over ${game}: The opening went wrong at Qh5. Its review is on the board page, and analyse_game {"game": "${game}"} gives it. Go over it with the player.`,
@@ -635,7 +640,7 @@ describe("the opponent's helpers the table runs itself", () => {
         expect(opponent.sent).toHaveLength(2);
     }, 30_000);
 
-    it("tells the opponent the analysis did not finish, at the end of the turn it is in, and never wakes it after the player's Stop", async () => {
+    it("tells the opponent the analysis did not finish with the player's next act, never at the end of its turn nor after the player's Stop", async () => {
         const { table, ai } = await drivenTable();
         await opened(table.url);
         await until(() => ai.chats.length === 1 && ai.chats[0]!.idle());
@@ -654,6 +659,10 @@ describe("the opponent's helpers the table runs itself", () => {
         expect(opponent.sent).toHaveLength(2);
 
         talking.open();
+        await until(() => opponent.idle());
+        await pause(300);
+        expect(opponent.sent).toHaveLength(2);
+        await posted(table.url, "/api/message", { text: "Then?" });
         await until(() => opponent.sent.length === 3 && opponent.idle());
         expect(opponent.sent[2]!.split("\n")[0]).toBe(
             `The analyst did not finish the review of ${game}: I could not read the game. The board page shows it incomplete; the player can have it analysed again there.`,

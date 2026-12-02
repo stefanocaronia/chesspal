@@ -223,17 +223,10 @@ export function drivenChats(context: Context, options: DrivenOptions): TableChat
         }
     };
 
-    // What the analyst found reaches the opponent's chat at the table: at once at rest, else once its turn ends; after the player's Stop, with the turn
-    // the player's next act gives it.
+    // What the analyst found reaches the opponent's chat at the table with the turn the player's next act gives it: it never wakes the chat by itself.
     const news = (line: string): void => {
-        if (driven?.attached !== true) {
-            return;
-        }
-
-        driven.news = line;
-
-        if (!driven.inTurn && !driven.held) {
-            seat?.ring();
+        if (driven?.attached === true) {
+            driven.news = line;
         }
     };
 
@@ -271,10 +264,6 @@ export function drivenChats(context: Context, options: DrivenOptions): TableChat
         keep(state, false);
         // After the player's Stop a ring missed in the turn wakes nobody: the player's next act does.
         state.gone = seat?.wait(listener(state), stopped);
-
-        if (state.news !== undefined && !state.inTurn && !stopped) {
-            seat?.ring();
-        }
 
         // A ring the chat missed in its turn woke it again already.
         if (state.inTurn || seat === undefined) {
