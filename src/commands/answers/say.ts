@@ -27,7 +27,7 @@ export function say(folder: string, who: Sayer, text: string, at: Date, mood?: M
     }
 
     // With the helps on the AI writes as long as the analyst (D-78), and once the game is over as long, to talk it over (D-101).
-    current.talk.push(talkLine(current, who, text, at, undefined, aiMost(folder, who, text, going), shown, answersEachLine));
+    current.talk.push(talkLine(current, who, text, at, undefined, aiMost(folder, who, text, going), shown ?? aiInAnalysis(folder, who), answersEachLine));
 
     if (mood !== undefined) {
         endWithMood(current.game, mood);
@@ -56,7 +56,8 @@ export function sayProse(folder: string, text: string, at: Date, given: Readonly
     }
 
     const current = loadGame(folder);
-    const line = { who: "ai" as const, text: words, at: at.toISOString() };
+    const shown = aiInAnalysis(folder, "ai");
+    const line = { who: "ai" as const, text: words, at: at.toISOString(), ...(shown === undefined ? {} : { shown }) };
 
     if (current === undefined) {
         const before = loadTableTalk(folder);
@@ -226,8 +227,15 @@ function sayAtTable(folder: string, who: Sayer, text: string, at: Date, mood: Mo
     }
 
     const before = loadTableTalk(folder);
-    const line = talkLine(before, who, text, at, undefined, aiMost(folder, who, text, false), shown);
+    const line = talkLine(before, who, text, at, undefined, aiMost(folder, who, text, false), shown ?? aiInAnalysis(folder, who));
     const table = { started: before.started === "" ? at.toISOString() : before.started, talk: [...before.talk, line] };
     saveTableTalk(folder, table);
     return table;
+}
+
+// The AI's words while a game is in analysis belong to that game, so that the page shows them in its talk though the player has not written on it yet (D-101).
+function aiInAnalysis(folder: string, who: Sayer): Shown | undefined
+{
+    const analysis = who === "ai" ? gameInAnalysis(folder) : undefined;
+    return analysis === undefined ? undefined : { game: analysis.game, at: 0 };
 }

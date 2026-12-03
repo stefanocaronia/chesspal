@@ -5,9 +5,11 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { sayProse } from "../src/commands/answers/index.ts";
 import type { Context } from "../src/commands/registry/context.ts";
-import { saveChatStart, startAnalysis } from "../src/games/index.ts";
+import { loadGame, saveChatStart, startAnalysis } from "../src/games/index.ts";
 import { setUpHosts } from "../src/host-files/host-files.ts";
+import { analysisTalk } from "../src/page/game/plies.ts";
 import { gameFolder } from "../src/profiles/index.ts";
 import { createMcpServer } from "../src/server/mcp/mcp.ts";
 import { testContext } from "./commands.ts";
@@ -356,6 +358,24 @@ describe("the analyst agent, on the player's yes (D-89)", () => {
         expect(context.seen).not.toBe("before");
         expect(context.calls).toHaveBeenCalledTimes(1);
         await client.close();
+    });
+});
+
+describe("the AI's words while a game is in analysis (D-101)", () => {
+    it("belong to that game, with ai_say and with its prose, so that the page shows them before the player has written on it", async () => {
+        const context = playerFolder();
+        await mate(context);
+        await run(context, "ai_move", { move: "Qh4", plan: "Mate." });
+        const folder = gameFolder(context.home());
+        await run(context, "ai_say", { text: "Mate!" });
+        expect(loadGame(folder)!.talk.at(-1)!.shown).toBeUndefined();
+
+        startAnalysis(folder, "study/2026-11-01-100000.pgn", context.now(), { brought: true });
+        await run(context, "ai_say", { text: "What a game." });
+        sayProse(folder, "Shall we look at move 13?", context.now(), new Set());
+        const talk = loadGame(folder)!.talk;
+        expect(talk.slice(-2).map((line) => line.shown)).toEqual([{ game: "study/2026-11-01-100000.pgn", at: 0 }, { game: "study/2026-11-01-100000.pgn", at: 0 }]);
+        expect(analysisTalk(talk, "study/2026-11-01-100000.pgn").map((line) => line.text)).toEqual(["What a game.", "Shall we look at move 13?"]);
     });
 });
 
