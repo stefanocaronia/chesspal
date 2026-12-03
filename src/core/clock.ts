@@ -105,8 +105,20 @@ export function clockTag(milliseconds: number): string
 /** The time left a move's comment gives as [%clk 0:04:32], in milliseconds; none without one. */
 export function clockOfComment(comment: string): number | undefined
 {
-    const [, hours, minutes, seconds] = /\[%clk (\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)\]/.exec(comment) ?? [];
-    return hours === undefined ? undefined : Math.round(((Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds)) * second);
+    return timeOfCommand(comment, "clk");
+}
+
+/** The time a move took as PGN's [%emt] writes it, in a move's comment, cut to the second: [%emt 0:00:32]. */
+export function elapsedTag(milliseconds: number): string
+{
+    const seconds = Math.max(0, Math.floor(milliseconds / second));
+    return `[%emt ${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}]`;
+}
+
+/** The time a move took, as its comment gives it in [%emt 0:00:32], in milliseconds; none without one. */
+export function elapsedOfComment(comment: string): number | undefined
+{
+    return timeOfCommand(comment, "emt");
 }
 
 /**
@@ -162,3 +174,12 @@ function boardSquares(fen: string): { letter: string; dark: boolean; }[]
 
 const second = 1000;
 const minute = 60 * second;
+
+const timeCommands = { clk: /\[%clk (\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)\]/, emt: /\[%emt (\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)\]/ } as const;
+
+// A time a move's comment gives in one of PGN's commands as hours, minutes and seconds, [%clk 0:04:32], in milliseconds.
+function timeOfCommand(comment: string, command: "clk" | "emt"): number | undefined
+{
+    const [, hours, minutes, seconds] = timeCommands[command].exec(comment) ?? [];
+    return hours === undefined ? undefined : Math.round(((Number(hours) * 60 + Number(minutes)) * 60 + Number(seconds)) * second);
+}

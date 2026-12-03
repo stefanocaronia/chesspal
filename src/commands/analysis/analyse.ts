@@ -301,12 +301,12 @@ function importedGame(context: Context, pgn: string): Studied
 
     const [{ tags, moves }] = records as [GameRecord];
 
-    // A game analysed here and exported comes back with its review: Chesspal's own marks stay, as the clock; any other comment goes.
+    // A game analysed here and exported comes back with its review: Chesspal's own marks stay, as the clock and the time each move took; any other comment goes.
     const brought = {
         tags,
         moves: moves.map(({ san, comment }) => {
-            const clock = /\[%clk [^\]]*\]/.exec(comment ?? "")?.[0];
-            const move = clock === undefined ? { san } : { san, comment: clock };
+            const times = (comment ?? "").match(/\[%(clk|emt) [^\]]*\]/g) ?? [];
+            const move = times.length === 0 ? { san } : { san, comment: times.join(" ") };
             const review = reviewOf(comment);
             const lead = leadOf(comment);
             const kept = review === undefined ? move : reviewed(move, review);

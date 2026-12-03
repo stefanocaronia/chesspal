@@ -1,5 +1,5 @@
 // A move of the AI or of the player on the current game: played, timed by the clock, saved, and archived when it ends the game.
-import { clockAfterMove, clockTag } from "../../core/index.ts";
+import { type Clock, clockAfterMove, clockTag, elapsedTag } from "../../core/index.ts";
 import { archiveEnded, type CurrentGame, endOf, loadGame, saveGame, talkLine } from "../../games/index.ts";
 import type { Context, SeenPosition } from "../registry/index.ts";
 import { type Doorbell, toldMove } from "./lines.ts";
@@ -27,7 +27,7 @@ export interface WithMove
 }
 
 /**
- * Plays a move for one side `now` and saves the game, with the time it took and the clock after it in its comment ([%clk]). A refused move, or words refused
+ * Plays a move for one side `now` and saves the game, with the time it took ([%emt]) and the clock after it ([%clk]) in its comment. A refused move, or words refused
  * with it, change nothing: it throws the message `refused` writes from the core's.
  */
 export function playMove(
@@ -65,8 +65,9 @@ export function playMove(
     // A move declines the other side's draw offer; the mover's own stands, and the move carries it in the record as FIDE writes it, (=) (D-65). A move that
     // ends the game leaves no offer.
     const offers = (offerDraw || before.drawOffer === mover) && endOf(game) === undefined;
-    const current = { ...before, drawOffer: offers ? mover : undefined, ...(clock === undefined ? {} : { clock }) };
-    const words = [offers ? "(=)" : undefined, comment, clock === undefined ? undefined : clockTag(clock.left[position.turn])].filter((part) => part !== undefined);
+    const current = { ...before, drawOffer: offers ? mover : undefined, moved: now.toISOString(), ...(clock === undefined ? {} : { clock }) };
+    const took = elapsedTag(now.getTime() - turnBegan(before, now) - allowance);
+    const words = [offers ? "(=)" : undefined, comment, clock === undefined ? undefined : clockTag(clock.left[position.turn]), took].filter((part) => part !== undefined);
 
     if (words.length > 0) {
         game.annotate(game.record.moves.length, { comment: words.join(" ") });
@@ -172,4 +173,14 @@ function gameToMove(folder: string, mover: Mover, now: Date, doorbell: Doorbell)
     }
 
     return current;
+}
+
+// When the mover's turn began: as its clock counts it, from nothing while the clock waits; without a clock, at the last move or the game's start.
+function turnBegan({ clock, moved, started }: { clock?: Clock; moved?: string; started: string; }, now: Date): number
+{
+    if (clock !== undefined) {
+        return clock.waiting === true ? now.getTime() : Date.parse(clock.since);
+    }
+
+    return Date.parse(moved ?? started);
 }

@@ -1,7 +1,7 @@
 // The chess core: the game and its rules, the facts of a position, its record, PGN, the openings. It runs in the browser too (D-17, D-18).
 export { accountSide, type SiteNames } from "./accounts.ts";
 export { boardText, figurinesOf } from "./board-text.ts";
-export { canMate, clockAfterMove, clockOfComment, clockStarted, clockTag, clockText, startClock, timeControlOf, timeControlOfTag, timeControlTag, timeControlText, timeLeft } from "./clock.ts";
+export { canMate, clockAfterMove, clockOfComment, clockStarted, clockTag, clockText, elapsedOfComment, elapsedTag, startClock, timeControlOf, timeControlOfTag, timeControlTag, timeControlText, timeLeft } from "./clock.ts";
 export type { Clock, TimeControl } from "./clock.ts";
 export type { Facts, PieceFacts, PieceLetter, Pin, Skewer } from "./facts.ts";
 export { foreignMovesIn, Game, isMoveAlone, withSanLetters, withSanPieces } from "./game.ts";

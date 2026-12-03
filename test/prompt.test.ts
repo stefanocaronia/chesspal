@@ -49,8 +49,8 @@ describe("a move the player writes alone in the chat", () => {
         expect(hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
         expect(hookSpecificOutput.additionalContext).toMatch(/^Chesspal has already played the move the player wrote alone in the chat: don't call player_move for it\.\nPlayer: 1\.e4 \(e2-e4\)\./);
         expect(hookSpecificOutput.additionalContext).toMatch(/\nNext: .*ai_move/);
-        // Twenty seconds off the player's five minutes, none given back: the move was sent then.
-        expect(gameFile(context).pgn).toMatch(/1\. e4 \{ ?\[%clk 0:04:40\] ?\}/);
+        // Twenty seconds off the player's five minutes, none given back: the move was sent then, and took those twenty seconds.
+        expect(gameFile(context).pgn).toContain("1. e4 {[%clk 0:04:40] [%emt 0:00:20]}");
         expect(gameFile(context).clock).toMatchObject({ since: sent.now().toISOString() });
         expect(JSON.parse(readFileSync(join(context.folder, noteFile), "utf8"))).toMatchObject({ session: "chat-1", plies: 1 });
     });

@@ -64,13 +64,15 @@ describe("a game with a clock (D-13)", () => {
 
         await run(game.at(45), "ai_move", { move: "e5", plan: "Hold the centre." });
         expect(gameFile(game.context).clock).toMatchObject({ white: 47_000, black: 42_000 });
-        expect(gameFile(game.context).pgn).toMatch(/1\. e4 \{ ?\[%clk 0:00:47\] ?\} 1\.\.\. e5 \{ ?\[%plan Hold the centre\.\] \[%clk 0:00:42\] ?\}/);
+        // Each move takes the time its clock counted, the allowance left out and the increment not given back: 25 s less 10 s, then 20 s.
+        expect(gameFile(game.context).pgn.replace(/\s+/g, " ")).toContain("1. e4 {[%clk 0:00:47] [%emt 0:00:15]} 1... e5 {[%plan Hold the centre.] [%clk 0:00:42] [%emt 0:00:20]}");
     });
 
     it("lets a move in the chat in within the allowance, past the player's time (D-36)", async () => {
         const game = clockGame("1+0");
         await run(game.at(65), "player_move", { move: "e4" });
         expect(gameFile(game.context).clock).toMatchObject({ white: 5_000 });
+        expect(gameFile(game.context).pgn).toMatch(/1\. e4 \{\[%clk 0:00:05\] \[%emt 0:00:55\]\}/);
         await expect(run(game.at(200), "ai_move", { move: "e5", plan: "Late." })).rejects.toThrow(/Black \(you\) lost on time/);
     });
 
@@ -112,6 +114,8 @@ describe("a game with a clock (D-13)", () => {
         const black = clockGame("1+2", undefined, "black", true);
         await run(black.at(500), "player_move", { move: "e4" });
         expect(gameFile(black.context).clock).toMatchObject({ white: 60_000, black: 60_000 });
+        // The move that starts the clocks took none of the player's time.
+        expect(gameFile(black.context).pgn).toContain("1. e4 {[%clk 0:01:00] [%emt 0:00:00]}");
         expect(gameFile(black.context).clock).not.toHaveProperty("waiting");
         const started = await run(black.at(530), "status");
         expect(started).toMatch(/Clock: you 0:30, player 1:00 \(1\+2\)\./);

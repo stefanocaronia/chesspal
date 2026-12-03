@@ -84,7 +84,7 @@ describe("the page's server", () => {
         expect(game.ai).toBe("black");
         // Both moves are the book's: the page marks them while the game goes on.
         expect(game.book).toBe(2);
-        expect(game.pgn).toContain("1. e4 e5 {The open game.}");
+        expect(game.pgn).toContain("1. e4 {[%emt 0:00:00]} 1... e5 {The open game. [%emt 0:00:00]}");
         expect(game.pgn).not.toContain("secret");
     });
 
@@ -560,7 +560,7 @@ describe("the player's moves on the page", () => {
         expect(await post(page, "/api/move", { move: "e4e5" })).toMatchObject({ status: 409, body: expect.stringContaining('"refusal":"illegal"') });
         expect((await post(page, "/api/move", { move: "Nf3" }, { "content-type": "text/plain" })).status).toBe(415);
         expect((await post(page, "/api/move", { san: "Nf3" })).status).toBe(400);
-        expect(JSON.parse((await get(page, "/api/game")).body).game.pgn).toContain("1. e4 e5 {Symmetry.} *");
+        expect(JSON.parse((await get(page, "/api/game")).body).game.pgn).toContain("1. e4 {[%emt 0:00:00]} 1... e5 {Symmetry. [%emt 0:00:00]} *");
     });
 
     it("refuses a chat's move or resignation on a position another chat or the page changed since a tool showed it the game, never for words (D-71)", async () => {
@@ -583,7 +583,7 @@ describe("the player's moves on the page", () => {
         await expect(run(folder, "end_game", { result: "ai_resigns" }, other)).rejects.toThrow(changed);
         // Words on a later move of the game it was shown do no harm.
         await run(folder, "ai_say", { text: "Your turn." }, other);
-        expect(JSON.parse((await get(page, "/api/game")).body).game.pgn).toContain("1. e4 e5 *");
+        expect(JSON.parse((await get(page, "/api/game")).body).game.pgn).toContain("1. e4 {[%emt 0:00:00]} 1... e5 {[%emt 0:00:00]} *");
     });
 
     it("refuses a chat's words or game replaced on a game it was never shown, and its own decisions before any tool showed it the game, not the player's move (D-71)", async () => {
@@ -701,7 +701,7 @@ describe("the player's moves on the page", () => {
         expect(await post(page, "/api/draw", { action: "offer" })).toMatchObject({ status: 409, body: expect.stringContaining('"refusal":"ai-to-move"') });
         await run(folder, "ai_move", { move: "e5", plan: "A plan.", offer_draw: true });
         expect((await game()).drawOffer).toBe("ai");
-        expect((await game()).pgn).toContain("1. e4 e5 {(=)}");
+        expect((await game()).pgn).toContain("1. e4 {[%emt 0:00:00]} 1... e5 {(=) [%emt 0:00:00]}");
         expect(await post(page, "/api/draw", { action: "offer" })).toMatchObject({ status: 409, body: expect.stringContaining('"refusal":"draw-offered"') });
         expect(await post(page, "/api/draw", { action: "decline" })).toMatchObject({ status: 200 });
         expect((await game()).drawOffer).toBeUndefined();
@@ -787,7 +787,9 @@ describe("the player's moves on the page", () => {
         expect((await post(page, "/api/move", { move: "Bb5", message: 7 })).status).toBe(400);
         expect(await post(page, "/api/move", { move: "Bb5", message: "x".repeat(201) })).toMatchObject({ status: 409, body: '{"error":"The words are 201 characters long: write at most 200.","refusal":"words-long","most":200}' });
         expect(await post(page, "/api/move", { move: "Bb5", message: "Pin." })).toMatchObject({ status: 200, body: '{"played":true}' });
-        expect(JSON.parse((await get(page, "/api/game")).body).game.pgn).toContain("1. e4 e5 {Symmetry.} 2. Nf3 Nc6 {Development.} 3. Bb5 *");
+        expect(JSON.parse((await get(page, "/api/game")).body).game.pgn.replace(/\s+/g, " ")).toContain(
+            "1. e4 {[%emt 0:00:00]} 1... e5 {Symmetry. [%emt 0:00:00]} 2. Nf3 {[%emt 0:00:00]} 2... Nc6 {Development. [%emt 0:00:00]} 3. Bb5 {[%emt 0:00:00]} *",
+        );
     });
 
     it("tells the pages when the game changes, by a move or words on the page or through the AI's tools", async () => {
@@ -801,7 +803,7 @@ describe("the player's moves on the page", () => {
         await post(page, "/api/move", { move: "e4" });
         await toldOf(events, async () => (await served()).pgn.includes("1. e4"));
         await run(folder, "ai_move", { move: "e5", plan: "A plan.", comment: "Symmetry." });
-        await toldOf(events, async () => (await served()).pgn.includes("1. e4 e5"));
+        await toldOf(events, async () => (await served()).pgn.includes("1... e5"));
         await post(page, "/api/message", { text: "Why e5?" });
         await toldOf(events, async () => (await served()).talk.some((line) => line.text === "Why e5?"));
         events.close();

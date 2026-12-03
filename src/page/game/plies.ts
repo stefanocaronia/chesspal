@@ -1,6 +1,6 @@
 // The moves of a game as the page shows them: each with its side and number, the comment the player may read and the AI's review; and the words said on
 // the page.
-import { type Badge, drawingsIn, type DrawnArrow, type DrawnSquare, type GameRecord, type Lead, leadOf, type MoveReview, reviewOf, type Side } from "../../core/index.ts";
+import { type Badge, clockOfComment, drawingsIn, type DrawnArrow, type DrawnSquare, elapsedOfComment, type GameRecord, type Lead, leadOf, type MoveReview, reviewOf, type Side, timeControlOfTag } from "../../core/index.ts";
 
 /** A move of a record with its side and number, as the record's start position counts them, its comment for the player, and the AI's badge on it (D-69). */
 export interface Ply
@@ -12,6 +12,8 @@ export interface Ply
     readonly review?: MoveReview;
     /** Who the AI saw ahead after it (D-90). */
     readonly lead?: Lead;
+    /** The milliseconds the move took, where the record says it. */
+    readonly time?: number;
 }
 
 /**
@@ -23,6 +25,7 @@ export function pliesOf(record: GameRecord): Ply[]
     const [, turn, , , , number] = (record.tags.FEN ?? "").split(" ");
     const first = Number(number) || 1;
     const offset = turn === "b" ? 1 : 0;
+    const times = timesOf(record);
     return record.moves.map((move, index) => {
         const comment = move.comment?.replace(/\s*\[%[^\]]*\]/g, "").replace(/^\s*\(=\)/, "").trim();
         // The AI's drawings with its own move, with the helps on, come without a badge or a note (D-78).
@@ -35,9 +38,23 @@ export function pliesOf(record: GameRecord): Ply[]
             number: first + Math.floor((index + offset) / 2),
             ...(review === undefined ? {} : { review }),
             ...(lead === undefined ? {} : { lead }),
+            ...(times[index] === undefined ? {} : { time: times[index] }),
         } as const;
         return comment === undefined || comment === "" ? ply : { ...ply, comment };
     });
+}
+
+/** The time a move took, in the units every language reads: 32 s, 1 min 5 s, 1 h 2 min. */
+export function moveTime(milliseconds: number): string
+{
+    const seconds = Math.floor(milliseconds / 1000);
+    const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+
+    if (hours > 0) {
+        return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} min`;
+    }
+
+    return minutes === 0 ? `${rest} s` : rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
 }
 
 /**
@@ -228,4 +245,24 @@ export function nextBadged(plies: readonly Ply[], side: Side, badge: Badge, at: 
 {
     const badged = plies.flatMap((ply, index) => ply.side === side && ply.review?.badge === badge ? [index + 1] : []);
     return badged.find((shows) => shows > at) ?? badged[0];
+}
+
+// The time each move took: its [%emt]; else, in a record with a time control, what its [%clk] says the mover's clock lost, the increment given back.
+function timesOf(record: GameRecord): (number | undefined)[]
+{
+    const control = timeControlOfTag(record.tags.TimeControl ?? "");
+    const left: (number | undefined)[] = [control?.base, control?.base];
+
+    return record.moves.map((move, index) => {
+        const elapsed = elapsedOfComment(move.comment ?? "");
+        const clock = clockOfComment(move.comment ?? "");
+        const before = left[index % 2];
+        left[index % 2] = clock;
+
+        if (elapsed !== undefined) {
+            return elapsed;
+        }
+
+        return control === undefined || clock === undefined || before === undefined ? undefined : Math.max(0, before - clock + control.increment);
+    });
 }

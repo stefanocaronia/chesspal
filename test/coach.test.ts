@@ -179,7 +179,7 @@ describe("the coach, with the helps on (D-80, D-88)", () => {
 
         const [archived] = readdirSync(join(folder, "games"));
         const pgn = readFileSync(join(folder, "games", archived!), "utf8").replace(/\s+/g, " ");
-        expect(pgn).toMatch(/1\. e4 e5 \{[^}]*\[%lead \+0\.4\]\} 2\. Nf3 Nc6 \{[^}]*\[%lead -0\.2\]\}/);
+        expect(pgn).toMatch(/1\. e4 \{\[%emt 0:00:00\]\} 1\.\.\. e5 \{[^}]*\[%lead \+0\.4\]\} 2\. Nf3 \{\[%emt 0:00:00\]\} 2\.\.\. Nc6 \{[^}]*\[%lead -0\.2\]\}/);
         expect(pgn).not.toContain("Look at what defends");
     });
 
@@ -267,7 +267,7 @@ describe("the coach, with the helps on (D-80, D-88)", () => {
         expect(start).toContain("\nTheir move to judge: 2...Qh4#. The position they played it in:\n");
         expect(start).not.toMatch(/After their move|The opponent answered/);
         expect(await run(context, "coach", { ...at, badge: "best", note: "Mate." })).toBe("Kept for the game's record: your judgment; the game is over. Stop now: end with one word.");
-        expect(await run(context, "export", { format: "pgn" })).toMatch(/2\.\.\. Qh4# \{\[%badge best\]\s+\[%review\s+Mate\.\]\}/);
+        expect(await run(context, "export", { format: "pgn" })).toMatch(/2\.\.\. Qh4# \{\[%emt\s+0:00:00\]\s+\[%badge\s+best\]\s+\[%review\s+Mate\.\]\}/);
 
         // On the board page the player's move reaches the chat through status, and its words through ai_say: both tell it, just before the next step, where
         // the AI acts on it (Priya).
@@ -366,7 +366,7 @@ describe("the coach, with the helps on (D-80, D-88)", () => {
         const pgn = readFileSync(path, "utf8");
         expect(pgn).toContain("A short game.");
         expect(pgn).toContain("Weakens the king.");
-        expect(pgn).toMatch(/2\. g4\?\? \{\[%badge blunder\] \[%review It\s+opens\s+the\s+diagonal\s+to\s+the\s+king\.\]\}\s+2\.\.\. Qh4#/);
+        expect(pgn).toMatch(/2\. g4\?\? \{\[%emt\s+0:00:00\]\s+\[%badge\s+blunder\]\s+\[%review\s+It\s+opens\s+the\s+diagonal\s+to\s+the\s+king\.\]\}\s+2\.\.\. Qh4#/);
         expect(await run(context, "export", { format: "pgn" })).toContain("[%badge blunder]");
     });
 
@@ -386,7 +386,7 @@ describe("the coach, with the helps on (D-80, D-88)", () => {
         const folder = gameFolder(context.home());
         const [archived] = readdirSync(join(folder, "games"));
         const pgn = readFileSync(join(folder, "games", archived!), "utf8").replace(/\s+/g, " ");
-        expect(pgn).toMatch(/1\. f3\? \{\[%badge mistake\] \[%review It weakens the king\.\]\} 1\.\.\. e5 \{[^}]*\[%lead -0\.5\]\}/);
+        expect(pgn).toMatch(/1\. f3\? \{\[%emt 0:00:00\] \[%badge mistake\] \[%review It weakens the king\.\]\} 1\.\.\. e5 \{[^}]*\[%lead -0\.5\]\}/);
         expect(pgn).not.toContain("Look at h4");
     });
 
@@ -404,7 +404,7 @@ describe("the coach, with the helps on (D-80, D-88)", () => {
         await run(context, "coach", { game: keyOf(start), position: 4, badge: "blunder", note: "It opens the diagonal to the king." });
         const folder = join(gameFolder(context.home()), "games");
         const [archived] = readdirSync(folder);
-        expect(readFileSync(join(folder, archived!), "utf8")).toMatch(/2\. g4\?\? \{\[%badge\s+blunder\]\s+\[%review It\s+opens/);
+        expect(readFileSync(join(folder, archived!), "utf8")).toMatch(/2\. g4\?\? \{\[%emt\s+0:00:00\]\s+\[%badge\s+blunder\]\s+\[%review\s+It\s+opens/);
     });
 });
 

@@ -40,10 +40,10 @@ describe("a game in chat", () => {
 
         const file = gameFile(context);
 
-        expect(Object.keys(file)).toEqual(["format", "ai", "started", "pgn"]);
-        expect(file).toMatchObject({ format: 1, ai: "black", started: new Date(2026, 10, 2, 15, 30, 12).toISOString() });
+        expect(Object.keys(file)).toEqual(["format", "ai", "started", "pgn", "moved"]);
+        expect(file).toMatchObject({ format: 1, ai: "black", started: new Date(2026, 10, 2, 15, 30, 12).toISOString(), moved: new Date(2026, 10, 2, 15, 30, 12).toISOString() });
         expect(file.pgn).toContain('[Date "2026.11.02"]\n[Round "?"]\n[White "Player"]\n[Black "AI"]');
-        expect(file.pgn).toContain("1. e4 e5 {The open game. [%plan Develop the knights, then castle.]} 2. Nf3 *");
+        expect(file.pgn.replace(/\s+/g, " ")).toContain("1. e4 {[%emt 0:00:00]} 1... e5 {The open game. [%plan Develop the knights, then castle.] [%emt 0:00:00]} 2. Nf3 {[%emt 0:00:00]} *");
     });
 
     it("draws the AI's colour, and goes on from a FEN or a PGN", async () => {
@@ -89,7 +89,7 @@ describe("a game in chat", () => {
         await run(context, "player_move", { move: "e4" });
         await expect(run(context, "player_move", { move: "d4" })).rejects.toThrow("It is your move (Black): call ai_move. Nothing changed.");
         await expect(run(context, "ai_move", { move: "e4", plan: "p", comment: "c" })).rejects.toThrow(/^e4 is not legal here, with Black to move\. Legal: Nc6 .* h5\. Nothing changed\.$/);
-        expect(gameFile(context).pgn).toContain("\n\n1. e4 *");
+        expect(gameFile(context).pgn).toContain("\n\n1. e4 {[%emt 0:00:00]} *");
     });
 
     it("tells the AI of a host whose hooks do not ring it, as Claude Code's and Codex's do, that the player tells it of what they do on the board page", async () => {
@@ -159,7 +159,7 @@ describe("a game in chat", () => {
         expect(helpsOn).not.toContain("A coach");
         expect(Object.keys(command("ai_move").input.shape)).not.toContain("badge");
         await run(context, "ai_move", { move: "Nc6", plan: "p", comment: "c".repeat(500), arrows: ["Gc6d4"], squares: ["Re5"] });
-        expect(gameFile(context).pgn).toMatch(/2\. Nf3\s+Nc6\s+\{ ?c{500}\s+\[%plan p\]\s+\[%cal Gc6d4\]\s+\[%csl Re5\] ?\}/);
+        expect(gameFile(context).pgn).toMatch(/2\. Nf3\s+\{\[%emt\s0:00:00\]\}\s+2\.\.\.\s+Nc6\s+\{ ?c{500}\s+\[%plan p\]\s+\[%cal Gc6d4\]\s+\[%csl Re5\]\s+\[%emt 0:00:00\] ?\}/);
 
         helps(false);
         await run(context, "player_move", { move: "Bb5" });
@@ -197,7 +197,7 @@ describe("a game in chat", () => {
         expect(command("ai_move").input.safeParse({ move: "e5", plan: "p", mood: "furious" }).success).toBe(false);
         expect(await run(context, "ai_move", { move: "e5", plan: "Hold the centre.", mood: "worried" })).toContain("Player (White) to move, move 2.\nNo board page is open");
         expect(await run(context, "status")).toContain("Your mood: worried, on your face for 2 more of your moves, then neutral by itself.");
-        expect(gameFile(context).pgn).toContain("1. e4 e5 {[%plan Hold the centre.] [%mood worried]} *");
+        expect(gameFile(context).pgn.replace(/\s+/g, " ")).toContain("1. e4 {[%emt 0:00:00]} 1... e5 {[%plan Hold the centre.] [%mood worried] [%emt 0:00:00]} *");
         expect(await run(context, "player_move", { move: "Nf3" })).toContain("\nPlan: Hold the centre.\nYour mood: worried, on your face for 2 more of your moves, then neutral by itself.");
 
         await run(context, "ai_move", { move: "Nc6", plan: "p" });
@@ -224,8 +224,8 @@ describe("a game in chat", () => {
         await run(mated, "player_move", { move: "Qh4#" });
         await run(mated, "ai_say", { text: "Well played.", mood: "surprised" });
 
-        expect(gameFile(mated).pgn.replace(/\s+/g, " ")).toContain("2. g4 {[%plan p] [%mood happy]} 2... Qh4# {[%mood surprised]} 0-1");
-        expect(readArchive(mated).replace(/\s+/g, " ")).toContain("Qh4# {[%mood surprised]} 0-1");
+        expect(gameFile(mated).pgn.replace(/\s+/g, " ")).toContain("2. g4 {[%plan p] [%mood happy] [%emt 0:00:00]} 2... Qh4# {[%emt 0:00:00] [%mood surprised]} 0-1");
+        expect(readArchive(mated).replace(/\s+/g, " ")).toContain("Qh4# {[%emt 0:00:00] [%mood surprised]} 0-1");
 
         const resigned = playerFolder();
         await run(resigned, "new_game", { ai_colour: "black" });
@@ -234,7 +234,7 @@ describe("a game in chat", () => {
         await run(resigned, "player_move", { move: "Nf3" });
         await run(resigned, "end_game", { result: "ai_resigns", mood: "worried" });
 
-        expect(readArchive(resigned).replace(/\s+/g, " ")).toContain("1. e4 e5 {[%plan p] [%mood happy]} 2. Nf3 {[%mood worried]} 1-0");
+        expect(readArchive(resigned).replace(/\s+/g, " ")).toContain("1. e4 {[%emt 0:00:00]} 1... e5 {[%plan p] [%mood happy] [%emt 0:00:00]} 2. Nf3 {[%emt 0:00:00] [%mood worried]} 1-0");
     });
 
     it("gives the mood of a game over to its archive beside the review written there since, the book's badges too", async () => {
@@ -249,7 +249,7 @@ describe("a game in chat", () => {
         await run(context, "ai_say", { text: "Well played.", mood: "sad" });
 
         const archived = readArchive(context).replace(/\s+/g, " ");
-        expect(archived).toContain("1. e4 {[%badge book]}");
+        expect(archived).toContain("1. e4 {[%emt 0:00:00] [%badge book]}");
         expect(archived).toContain("[%mood sad]} 1-0");
     });
 
@@ -264,7 +264,7 @@ describe("a game in chat", () => {
 
         expect(await run(context, "new_game", { ai_colour: "black", replace: true })).toContain("The game before is saved with the player's games, unfinished.");
         expect(readArchive(context)).toContain('[Result "*"]');
-        expect(readArchive(context)).toContain("1. e4 {The king's pawn. [%plan Take the centre.]} *");
+        expect(readArchive(context)).toContain("1. e4 {The king's pawn. [%plan Take the centre.] [%emt 0:00:00]} *");
         // Started in the same second, the new game takes the next one: its name in the archive is its own.
         expect(gameFile(context).started).toBe(new Date(2026, 10, 2, 15, 30, 13).toISOString());
         // A game replaced before any move is not kept.
@@ -287,7 +287,7 @@ describe("a game in chat", () => {
         );
         expect(await run(context, "status")).toContain("Game over: 0-1, Black (you) checkmates White (the player).\nNext: ");
         await expect(run(context, "new_game", { ai_colour: "white" })).rejects.toThrow(/^Chesspal could not archive the game: .* Nothing changed\.$/);
-        expect(gameFile(context).pgn).toContain("2. g4 Qh4#");
+        expect(gameFile(context).pgn.replace(/\s+/g, " ")).toContain("2. g4 {[%emt 0:00:00]} 2... Qh4#");
 
         rmSync(games);
 
@@ -328,7 +328,7 @@ describe("a game in chat", () => {
         expect(await run(context, "new_game", { ai_colour: "black" })).toContain("New game: ");
 
         expect(readdirSync(join(folder, "games"))).toEqual(["2026-11-02-153012.pgn"]);
-        expect(readArchive(context)).toContain("1. e4 {c [%plan p]} 1... e5 1-0");
+        expect(readArchive(context)).toContain("1. e4 {c [%plan p] [%emt 0:00:00]} 1... e5 {[%emt 0:00:00]} 1-0");
     });
 
     it("never archives a game another process changed after it was read: the archive it wrote stays", async () => {
@@ -421,7 +421,7 @@ describe("a game in chat", () => {
                 + "(analyse_game). For another, call new_game without choices: it opens the board page's New game window, where the player chooses the colour, the clock and the level.",
         );
         expect(readArchive(context)).toContain('[Result "0-1"]\n[AILevel "strong"]\n[Termination "checkmate"]');
-        expect(readArchive(context)).toContain("[%plan Mate.]");
+        expect(readArchive(context).replace(/\s+/g, " ")).toContain("[%plan Mate.]");
         // A mate leaves no draw offer, even one made with it (D-65).
         expect(readArchive(context)).not.toContain("(=)");
         expect(gameFile(context).drawOffer).toBeUndefined();
@@ -521,7 +521,7 @@ describe("a game in chat", () => {
             "Player (White) to move, move 2.\nYour draw offer stands until the player moves; if they accept it in the chat, end_game draw_agreed ends the game.",
         );
         expect(gameFile(context).drawOffer).toBe("ai");
-        expect(await run(context, "export", { format: "pgn" })).toContain("1. e4 e5 {(=)} *");
+        expect(await run(context, "export", { format: "pgn" })).toContain("1. e4 {[%emt 0:00:00]} 1... e5 {(=) [%emt 0:00:00]} *");
         expect(() => offerDraw(context)).toThrow("The AI offers a draw: accept it or decline it. Nothing changed.");
         expect(await run(context, "player_move", { move: "Nf3" })).not.toContain("draw");
         expect(gameFile(context).drawOffer).toBeUndefined();
@@ -538,7 +538,7 @@ describe("a game in chat", () => {
         expect(await run(context, "player_move", { move: "Bb5" })).toContain("You (Black) to move, move 3.\nThe player offers a draw: end_game draw_agreed accepts it; your move declines it.");
         await run(context, "ai_move", { move: "a6", plan: "A plan." });
         expect(gameFile(context).drawOffer).toBeUndefined();
-        expect(await run(context, "export", { format: "pgn" })).toContain("3. Bb5 {(=)} 3... a6 *");
+        expect((await run(context, "export", { format: "pgn" })).replace(/\s+/g, " ")).toContain("3. Bb5 {(=) [%emt 0:00:00]} 3... a6 {[%emt 0:00:00]} *");
 
         // In the chat the player offers with their move.
         await run(context, "player_move", { move: "Ba4", offer_draw: true });
@@ -574,7 +574,7 @@ describe("a game in chat", () => {
         await run(context, "new_game", { ai_colour: "white" });
         await run(context, "ai_move", { move: "d4", plan: "The queen's gambit.", comment: "Into the centre." });
 
-        expect(await run(context, "export", { format: "pgn" })).toContain("\n\n1. d4 {Into the centre.} *\n");
+        expect(await run(context, "export", { format: "pgn" })).toContain("\n\n1. d4 {Into the centre. [%emt 0:00:00]} *\n");
         expect(await run(context, "export", { format: "fen" })).toBe("rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1");
         await run(context, "end_game", { result: "ai_resigns" });
         expect(await run(context, "export", { format: "pgn" })).toContain("[%plan The queen's gambit.]");

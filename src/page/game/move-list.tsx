@@ -8,7 +8,7 @@ import type { Text } from "../text.ts";
 import { BadgeIcon, NoteIcon } from "./badges.tsx";
 import type { Step } from "./browse.ts";
 import { FoldButton, useCardFold } from "./card-fold.tsx";
-import type { Ply } from "./plies.ts";
+import { moveTime, type Ply } from "./plies.ts";
 import { type LinePly, lineText, moveNumberOf } from "./variation.ts";
 
 /** A variation in analysis as the column shows it: its moves after the game's first `at`, the one the board shows (`cursor`, 0 when it shows the game). */
@@ -192,6 +192,7 @@ function Move({ ply, current, fork, onShow, text }: { ply: Ply | undefined; curr
             type="button"
             class={current ? "ply current" : fork ? "ply fork" : "ply"}
             aria-current={current ? "step" : undefined}
+            title={ply.time === undefined ? undefined : moveTime(ply.time)}
             onClick={onShow}
         >
             <span class="visually-hidden">{ply.review?.badge === undefined ? ply.san : `${ply.san}, ${text.badges[ply.review.badge]}`}</span>

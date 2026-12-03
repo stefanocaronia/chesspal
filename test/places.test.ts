@@ -142,7 +142,7 @@ describe("the places of the chats the table opens", () => {
         expect(await call(client, "ai_move", { move: "e4", plan: "The centre." })).toMatchObject({ isError: false });
 
         const game = JSON.parse(readFileSync(join(gameFolder(context.home()), "game.json"), "utf8")) as { pgn: string; };
-        expect(game.pgn).toContain("1. e4 {[%plan The centre.]} *");
+        expect(game.pgn).toContain("1. e4 {[%plan The centre.] [%emt 0:00:00]} *");
     });
 
     it("keeps each place's own state: two places at once share no position seen, and a helper's calls are not the chat's", async () => {

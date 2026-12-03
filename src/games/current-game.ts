@@ -20,6 +20,8 @@ export interface CurrentGame
     readonly clock?: Clock;
     /** Who offered a draw, while the offer stands: until the other side accepts it, declines it or moves (D-65). */
     readonly drawOffer?: Speaker;
+    /** When the last move was played, as an ISO date: the turn of the side to move began then, or with the game before the first. */
+    readonly moved?: string;
 }
 
 /** Who speaks on the board page. */
@@ -211,6 +213,7 @@ const gameFile = z.object({
     talk: z.array(savedLine).optional(),
     clock: savedClock.optional(),
     drawOffer: z.enum(["player", "ai"]).optional(),
+    moved: z.iso.datetime().optional(),
 });
 type GameFile = z.infer<typeof gameFile>;
 
@@ -227,6 +230,7 @@ function write(path: string, current: CurrentGame): void
         ...(current.talk.length === 0 ? {} : { talk: current.talk }),
         ...(current.clock === undefined ? {} : { clock: savedClockOf(current.clock) }),
         ...(drawOfferOf(current) === undefined ? {} : { drawOffer: current.drawOffer }),
+        ...(current.moved === undefined ? {} : { moved: current.moved }),
     };
 
     try {
@@ -258,6 +262,7 @@ function parsed(text: string, path: string): CurrentGame
             talk: file.talk ?? [],
             ...(file.clock === undefined ? {} : { clock: clockOf(file.clock) }),
             ...(file.drawOffer === undefined ? {} : { drawOffer: file.drawOffer }),
+            ...(file.moved === undefined ? {} : { moved: file.moved }),
         };
     } catch (error) {
         throw new Error(`${path} is not a game Chesspal can read (${problemOf(error)}): ask the player to fix it or move it away, since Chesspal never overwrites it.`);

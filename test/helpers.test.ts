@@ -302,7 +302,7 @@ describe("the opponent's helpers the table runs itself", () => {
         await until(() => turnsOf(ai, "coach").length === 3 && ai.helperChats.every((chat) => chat.closed));
         // A turn a chat, each closed after it.
         expect(turnsOf(ai, "coach").map((chat) => [chat.sent, chat.ends, chat.closes])).toEqual(Array(3).fill([["Coach."], ["done"], [true]]));
-        expect(readFileSync(archived(home), "utf8")).toMatch(/2\.\.\. Qh4# \{\[%badge best\]\s+\[%review\s+Well\s+played\.\]\}/);
+        expect(readFileSync(archived(home), "utf8")).toMatch(/2\.\.\. Qh4# \{\[%emt\s+\d+:\d\d:\d\d\]\s+\[%badge\s+best\]\s+\[%review\s+Well\s+played\.\]\}/);
 
         // A word after the end asks the coach nothing more.
         await posted(table.url, "/api/message", { text: "Good game." });
