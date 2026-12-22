@@ -6,7 +6,7 @@ import { aiActedSince, type Caller, type Context, positionIn, sayProse, type See
 import { endOf, loadGame, makeFolder, saveChatStart } from "../../games/index.ts";
 import { samePath, tableFolder } from "../../home/index.ts";
 import { drivenStartInstructions } from "../../host-files/index.ts";
-import { type HostChat, type HostDriver, type HostEvent, type HostId, startLineProcess } from "../../hosts/index.ts";
+import { type Failure, type HostChat, type HostDriver, type HostEvent, type HostId, startLineProcess } from "../../hosts/index.ts";
 import { activeProfile, gameFolder, profileSettings } from "../../profiles/index.ts";
 import { version } from "../../version.ts";
 import { bellLineIn, type BellListener, gameBellLine, noteBell } from "../bell/index.ts";
@@ -87,9 +87,9 @@ export function drivenChats(context: Context, options: DrivenOptions): TableChat
         ...(options.staleTurn === undefined ? {} : { staleTurn: options.staleTurn }),
     });
 
-    const failed = (state: Driven, why: string): void => {
+    const failed = (state: Driven, why: string, end?: Partial<Failure>): void => {
         failures += 1;
-        failure = failureOf(why, failures, state.host.name);
+        failure = failureOf(why, failures, state.host.name, end);
     };
 
     // The chat the table drives answers for its folder; while it has not attached yet, for the table's too, where the page looks for a chat opening.
@@ -214,9 +214,9 @@ export function drivenChats(context: Context, options: DrivenOptions): TableChat
         } else if (event.type === "text") {
             state.prose[event.block] = `${state.prose[event.block] ?? ""}${event.text}`;
         } else if (event.type === "turnEnd") {
-            endTurn(state, event.reason, event.reason === "failed" ? event.why ?? "The chat's turn failed." : undefined);
+            endTurn(state, event.reason, event.reason === "failed" ? { ...event, why: event.why ?? "The chat's turn failed." } : undefined);
         } else if (event.type === "ended") {
-            failed(state, event.why);
+            failed(state, event.why, event);
             state.game = gameStarted(context);
             keep(state, true);
             close(state);
@@ -230,7 +230,7 @@ export function drivenChats(context: Context, options: DrivenOptions): TableChat
         }
     };
 
-    const endTurn = (state: Driven, reason: "done" | "interrupted" | "failed", why: string | undefined): void => {
+    const endTurn = (state: Driven, reason: "done" | "interrupted" | "failed", end: Partial<Failure> & { why: string; } | undefined): void => {
         helpers.check();
         const stopped = state.stopping;
         state.inTurn = false;
@@ -239,8 +239,8 @@ export function drivenChats(context: Context, options: DrivenOptions): TableChat
         state.moved = false;
         state.tools.clear();
 
-        if (why !== undefined) {
-            failed(state, why);
+        if (end !== undefined) {
+            failed(state, end.why, end);
         }
 
         showProse(context, state, reason === "done" && !stopped);

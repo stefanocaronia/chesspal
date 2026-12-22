@@ -2,17 +2,18 @@
 // stopped or has not moved, the failure the page says once, and the chat that does not listen, which has no window of its own to write in.
 import type { Settings } from "../profile/settings.ts";
 
-/** What the table tells apart of a chat's failure: the host is not signed in, its program is missing, the account's limit is reached, it ended by itself, or else. */
-export const failureCodes = ["not-signed-in", "program-missing", "usage-limit", "program-ended", "other"] as const;
+/** What the table tells apart of a chat's failure: the host is not signed in, its program is missing, the account's limit is reached, its free models are used up, it ended by itself, or else. */
+export const failureCodes = ["not-signed-in", "program-missing", "usage-limit", "free-limit", "program-ended", "other"] as const;
 export type FailureCode = typeof failureCodes[number];
 
-/** Why a chat the table drove failed or ended by itself: the host's words, the table's code for them, its number, larger for each, and its host. */
+/** Why a chat the table drove failed or ended by itself: the host's words, the table's code for them, its number, larger for each, its host, and when its free models come back. */
 export interface ChatFailure
 {
     readonly why: string;
     readonly code?: string;
     readonly number: number;
     readonly host?: string;
+    readonly until?: string;
 }
 
 /** What these read of the table (`TableShown` of the page), kept apart so that they are tested without the page around them. */
@@ -27,13 +28,14 @@ export interface DrivenTable
     readonly noMove?: true;
 }
 
-/** A failure the page says: the chat left the table, or a turn of the chat still at it failed; by its code, with the host's words and its name. */
+/** A failure the page says: the chat left the table, or a turn of the chat still at it failed; by its code, with the host's words, its name, and when its free models come back. */
 export interface FailureSaid
 {
     readonly kind: "closed" | "turn";
     readonly code: FailureCode;
     readonly why: string;
     readonly host: string;
+    readonly until?: string;
 }
 
 /** The AI at rest on its move, which the page says with what the player can do: they stopped it, or it ended its turns without moving. */
@@ -105,13 +107,20 @@ export function failureToSay(table: DrivenTable, said: number): FailureSaid | un
 
     const code = failureCodes.find((known) => known === failed.code) ?? "other";
 
-    const host = drivenTitle(failed.host);
+    const failure = { code, why: failed.why, host: drivenTitle(failed.host), ...(failed.until === undefined ? {} : { until: failed.until }) };
 
     if (!table.chat) {
-        return { kind: "closed", code, why: failed.why, host };
+        return { kind: "closed", ...failure };
     }
 
-    return table.driven === true ? { kind: "turn", code, why: failed.why, host } : undefined;
+    return table.driven === true ? { kind: "turn", ...failure } : undefined;
+}
+
+/** When a host's free models come back, as the player reads a day and an hour; undefined where the host did not say, or said no moment. */
+export function backAt(until: string | undefined, language: string): string | undefined
+{
+    const moment = until === undefined ? undefined : new Date(until);
+    return moment === undefined || Number.isNaN(moment.getTime()) ? undefined : moment.toLocaleString(language, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 }
 
 /**

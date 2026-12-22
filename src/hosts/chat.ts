@@ -35,6 +35,7 @@ export type EndCode =
     | "answer-too-long"
     | "too-many-steps"
     | "model-refused"
+    | "free-limit"
     // What the host ran that the table does not let the AI use.
     | "tool-unasked"
     | "read-outside"

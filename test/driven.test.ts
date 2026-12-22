@@ -105,6 +105,12 @@ describe("what a chat the table drives failed of", () => {
         expect(failureOf("the host's program ended (exit code 1): Segmentation fault", 4)).toEqual({ why: "Segmentation fault", code: "program-ended", number: 4 });
         expect(failureOf("Not logged in · Please run /login", 1)).toEqual({ why: "Not logged in · Please run /login", code: "not-signed-in", number: 1 });
         expect(failureOf("You've hit your usage limit.", 2, "codex")).toEqual({ why: "You've hit your usage limit.", code: "usage-limit", number: 2, host: "codex" });
+
+        // The free models used up, by the driver's own code: the host's words alone, and when they come back where it said it.
+        const why = "Free usage limit reached";
+        const until = "2026-12-23T09:30:00.000Z";
+        expect(failureOf(`the host's free models are used up for now. The host said: ${why}`, 5, "opencode", { code: "free-limit", values: { until, why } })).toEqual({ why, code: "free-limit", number: 5, host: "opencode", until });
+        expect(failureOf(why, 6, "opencode", { code: "free-limit", values: { why } })).toEqual({ why, code: "free-limit", number: 6, host: "opencode" });
     });
 });
 

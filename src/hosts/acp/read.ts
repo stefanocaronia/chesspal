@@ -51,6 +51,10 @@ function readRequest(state: State, message: Message): void
         turn?.approved.add(call.toolCallId);
     }
 
+    if (!allowed && turn !== undefined) {
+        turn.refused = true;
+    }
+
     tell(state, { type: "permission", name: tool.name, kind: tool.kind, allowed: allowed && chosen !== undefined });
 }
 

@@ -5,7 +5,7 @@ import { lackingServerFile } from "../program.ts";
 import { heldChat, startHost } from "../state.ts";
 import { givenArguments } from "./given.ts";
 import { claudeModels } from "./models.ts";
-import { agentArguments, claudeEnvironment, claudeProgram, settingArguments, streamArguments } from "./program.ts";
+import { chatSettings, claudeEnvironment, claudeProgram, settingArguments, streamArguments } from "./program.ts";
 import { builtInTools } from "./protocol.ts";
 import { readMessage } from "./read.ts";
 import { askModel, changeModel, newTurn, type State, writeStop, writeWords } from "./state.ts";
@@ -76,7 +76,7 @@ function programArguments(options: ChatOptions): string[]
         "--disable-slash-commands",
         "--tools",
         tools.join(","),
-        ...(options.allowed.includes("agent") ? agentArguments : []),
+        ...chatSettings(options.allowed.includes("agent")),
         ...(options.session === undefined ? [] : ["--resume", options.session]),
     ];
 }

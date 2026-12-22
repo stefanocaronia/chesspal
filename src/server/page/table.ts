@@ -72,10 +72,12 @@ export interface ChatFailure
     readonly number: number;
     /** The host of the chat that failed, as the page names it. */
     readonly host?: string;
+    /** When the host's free models used up come back, as a moment in ISO form, where the host said it. */
+    readonly until?: string;
 }
 
-/** What the table tells apart of a chat's failure: the host is not signed in, its program is missing, the account's limit is reached, it ended by itself, or else. */
-export type FailureCode = "not-signed-in" | "program-missing" | "usage-limit" | "program-ended" | "other";
+/** What the table tells apart of a chat's failure: the host is not signed in, its program is missing, the account's limit is reached, its free models are used up, it ended by itself, or else. */
+export type FailureCode = "not-signed-in" | "program-missing" | "usage-limit" | "free-limit" | "program-ended" | "other";
 
 /** What the table tells of Ollama: whether it answers, and the context each model it has loaded runs with, by Ollama's name. */
 export interface OllamaState

@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import type { ToolKind } from "../chat.ts";
 import { fileOnPath, type FoundProgram, npmProgram } from "../program.ts";
+import { otherServersOff } from "./servers.ts";
 
 // The npm package of OpenCode's program, and the name its bin gives the program.
 const npmPackage = "@opencode/cli";
@@ -30,14 +31,22 @@ export function openCodeEnvironment(environment: NodeJS.ProcessEnv): NodeJS.Proc
 }
 
 /**
- * The environment of the chat's OpenCode at the table: its own tools denied where the kinds allowed do not hold theirs, since it runs them without asking,
- * and any folder outside the chat's always, given for this process alone beside the folder's opencode.json, so that a chat opened by hand keeps the player's; added to the
- * configuration the environment gives already, as the model chosen.
+ * The environment of the chat's OpenCode at the table in `folder`: its own tools denied where the kinds allowed do not hold theirs, since it runs them
+ * without asking, and any folder outside the chat's always; every MCP server but `server`, Chesspal's, off. Given for this process alone beside the folder's
+ * opencode.json, so that a chat opened by hand keeps the player's; added to the configuration the environment gives already, as the model chosen.
  */
-export function allowedEnvironment(environment: NodeJS.ProcessEnv, allowed: ToolKind[]): NodeJS.ProcessEnv
+export function chatEnvironment(environment: NodeJS.ProcessEnv, allowed: ToolKind[], folder: string, server: string): NodeJS.ProcessEnv
 {
     const denied = Object.fromEntries(Object.entries(permissionKinds).filter(([, kind]) => !allowed.includes(kind)).map(([tool]) => [tool, "deny"]));
-    return { ...environment, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...givenConfig(environment), permission: { ...denied, external_directory: "deny" } }) };
+    const settings = { ...givenConfig(environment), permission: { ...denied, external_directory: "deny" }, ...otherServersOff(folder, environment, server) };
+    return { ...environment, OPENCODE_CONFIG_CONTENT: JSON.stringify(settings) };
+}
+
+/** The environment of OpenCode asked only for its models in `folder`: the player's MCP servers off there too, as each session starts them. */
+export function listingEnvironment(environment: NodeJS.ProcessEnv, folder: string): NodeJS.ProcessEnv
+{
+    const off = otherServersOff(folder, environment);
+    return off.mcp === undefined ? environment : { ...environment, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...givenConfig(environment), ...off }) };
 }
 
 /** The configuration the environment gives OpenCode already: none where it gives none, or no object. */

@@ -1,5 +1,5 @@
 // A host's own program on this computer, as the table looks for it: in the folders of the PATH, in a folder of the player's home, or as npm installed it.
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Failure } from "./chat.ts";
 import { noServerFile } from "./failures.ts";
@@ -69,8 +69,35 @@ function packageBin(packageFolder: string, bin: string): string | undefined
         const named = (JSON.parse(readFileSync(join(packageFolder, "package.json"), "utf8")) as { bin?: unknown; }).bin;
         const relative = typeof named === "string" ? named : typeof named === "object" && named !== null ? (named as Record<string, unknown>)[bin] : undefined;
         const file = typeof relative === "string" ? join(packageFolder, relative) : undefined;
-        return file !== undefined && isFile(file) ? file : undefined;
+        return file !== undefined && isFile(file) && !isProgramStub(file) ? file : undefined;
     } catch {
         return undefined;
+    }
+}
+
+/**
+ * Whether a bin named as a program, `.exe`, holds none: OpenCode's package ships a few lines of shell there, which its own setup replaces with the program;
+ * npm 12 runs no setup unasked.
+ */
+function isProgramStub(file: string): boolean
+{
+    if (!/\.exe$/i.test(file)) {
+        return false;
+    }
+
+    const start = Buffer.alloc(4);
+    let handle: number | undefined;
+
+    try {
+        handle = openSync(file, "r");
+        const read = readSync(handle, start, 0, start.length, 0);
+        // A program of Windows, Linux or macOS, by its first bytes.
+        return !/^(4d5a|7f454c46|feedface|feedfacf|cefaedfe|cffaedfe|cafebabe)/.test(start.subarray(0, read).toString("hex"));
+    } catch {
+        return true;
+    } finally {
+        if (handle !== undefined) {
+            closeSync(handle);
+        }
     }
 }

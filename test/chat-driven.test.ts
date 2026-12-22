@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { settingsFrom } from "../src/page/profile/settings.ts";
-import { canStop, drivenAsleep, drivenHosts, type DrivenTable, drivenTitle, failureCodes, failuresSaid, failuresSaidAtLoad, failureToSay, opensInPage, stalledOnMove, workShown } from "../src/page/table/driven.ts";
+import { backAt, canStop, drivenAsleep, drivenHosts, type DrivenTable, drivenTitle, failureCodes, failuresSaid, failuresSaidAtLoad, failureToSay, opensInPage, stalledOnMove, workShown } from "../src/page/table/driven.ts";
 import { type Text, textFor, withoutTerminal } from "../src/page/text.ts";
 import { drivenHost } from "../src/server/driven/hosts.ts";
 import { hostNames } from "../src/server/table/hosts/hosts.ts";
@@ -87,6 +87,21 @@ describe("the page with a chat the table drives", () => {
         expect(drivenTitle("antigravity")).toBe("Antigravity");
         expect(drivenTitle("opencode")).toBe("OpenCode");
         expect(drivenTitle("gemini")).toBe("Claude Code");
+    });
+
+    it("says when the host's free models come back, in the player's words, where the host said it", () => {
+        const until = "2026-12-23T09:30:00.000Z";
+        expect(failureToSay({ ...driven, failed: { ...failed, code: "free-limit", until } }, 0)).toMatchObject({ kind: "turn", code: "free-limit", until });
+        expect(backAt(until, "it")).toContain("dicembre");
+        expect(backAt(undefined, "it")).toBeUndefined();
+        expect(backAt("soon", "it")).toBeUndefined();
+
+        for (const text of languages) {
+            const { closed, turnFailed } = text.table.inPage;
+            expect(closed["free-limit"]("OpenCode", "23/12")).toContain("23/12");
+            expect(turnFailed["free-limit"]("Claude", "OpenCode", "23/12")).toContain("23/12");
+            expect(closed["free-limit"]("OpenCode")).not.toMatch(/undefined|\(/);
+        }
     });
 
     it("says a failure whose code it does not know, or that has none, as any other", () => {

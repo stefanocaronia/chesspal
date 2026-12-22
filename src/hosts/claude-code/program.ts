@@ -8,8 +8,14 @@ export const streamArguments = ["-p", "--input-format", "stream-json", "--output
 /** The arguments that keep the program to the folder's own settings, with no MCP server but those given. */
 export const settingArguments = ["--setting-sources", "project,local", "--strict-mcp-config"];
 
-/** The arguments that make the program ask the table before any subagent starts, which it would start unasked. */
-export const agentArguments = ["--settings", JSON.stringify({ permissions: { ask: ["Agent"] } })];
+/**
+ * The settings of a chat: thinking summaries asked, as without them Claude Code has the API send a summary of what the AI writes before a tool in place of
+ * its words; and, where a subagent may start, the program asks the table before each, which it would start unasked.
+ */
+export function chatSettings(subagents: boolean): string[]
+{
+    return ["--settings", JSON.stringify({ showThinkingSummaries: true, ...(subagents ? { permissions: { ask: ["Agent"] } } : {}) })];
+}
 
 /** Claude Code's own program: the first found in a folder of the PATH, then in its own folder of the player's home; never a shim that needs a shell. */
 export function claudeProgram(environment: NodeJS.ProcessEnv, platform: string, home: string): { command: string; args: string[]; } | undefined

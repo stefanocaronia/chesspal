@@ -156,8 +156,8 @@ function readStreamEvent(state: State, message: Message): void
 }
 
 /**
- * A whole message of the AI: its tools start; its text is told only when none of it came in pieces. A message the host writes itself as the player is
- * not signed in is never the AI's words: the chat ends, saying so.
+ * A whole message of the AI: its tools start; its text is told only when none of it came in pieces, its narration always. A thinking block that is no
+ * narration is the AI's own, never told. A message the host writes itself as the player is not signed in is never the AI's words: the chat ends, saying so.
  */
 function readAssistant(state: State, message: Message): void
 {
@@ -181,9 +181,17 @@ function readAssistant(state: State, message: Message): void
     }
 
     const id = typeof body.id === "string" ? body.id : undefined;
+    const narrated = Array.isArray(message.narration_block_indexes) ? message.narration_block_indexes : [];
 
-    for (const block of body.content.filter(isObject)) {
-        if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string" && !turn.tools.has(block.id)) {
+    for (const [index, block] of body.content.entries()) {
+        if (!isObject(block)) {
+            continue;
+        }
+
+        if (block.type === "thinking" && typeof block.thinking === "string" && block.thinking.trim() !== "" && narrated.includes(index)) {
+            // What the AI writes before a tool, which Claude Code may hand over as narration: a thinking block it marks, never in pieces.
+            tellWholeText(state, turn, undefined, block.thinking.trim());
+        } else if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string" && !turn.tools.has(block.id)) {
             const tool = toolOf(block.name, block.input, state.server);
             const refused = refusal(state, block.name, tool.kind, block.input);
             turn.tools.set(block.id, refused === undefined ? tool : { ...tool, refused });

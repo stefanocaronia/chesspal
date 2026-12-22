@@ -22,6 +22,20 @@ const tableKinds: ChatOptions["allowed"] = ["chesspal", "web", "fetch", "agent",
 // the shape guessed, and the resumed one the same turn on thread/resume.
 const recorded: Record<Scenario, string> = { prose: "new", refused: "refused", interrupt: "new", resumed: "resumed" };
 
+// What of the player's own Codex settings the table leaves out, as written here so that a change shows in the test.
+const playersOwn = [
+    "features.apps=false",
+    "features.plugins=false",
+    "skills.include_instructions=false",
+    "skills.bundled.enabled=false",
+    "features.skill_search=false",
+    'personality="pragmatic"',
+    "notify=[]",
+    'developer_instructions=""',
+    "features.memories=false",
+    'history.persistence="none"',
+].flatMap((setting) => ["-c", setting]);
+
 checklist({
     host: "Codex",
     open: (scenario) => {
@@ -47,12 +61,11 @@ describe("the chat in Codex", () => {
                 `projects.${folder}.trust_level="trusted"`,
                 "-c",
                 "check_for_update_on_startup=false",
-                "-c",
-                "features.apps=false",
-                "-c",
-                "features.plugins=false",
+                ...playersOwn,
                 "-c",
                 "features.shell_tool=false",
+                "-c",
+                "include_permissions_instructions=false",
                 "-c",
                 "features.view_image=false",
                 "-c",
@@ -72,12 +85,11 @@ describe("the chat in Codex", () => {
                 'projects={"C:\\\\Users\\\\mario.rossi\\\\\\"x\\""={trust_level="trusted"}}',
                 "-c",
                 "check_for_update_on_startup=false",
-                "-c",
-                "features.apps=false",
-                "-c",
-                "features.plugins=false",
+                ...playersOwn,
                 "-c",
                 "features.shell_tool=false",
+                "-c",
+                "include_permissions_instructions=false",
                 "-c",
                 "features.view_image=false",
                 "-c",
@@ -96,6 +108,21 @@ describe("the chat in Codex", () => {
             expect(started(["chesspal", "shell"])).toEqual(["features.view_image=false", "agents.enabled=false"]);
             expect(started(["chesspal", "read"])).toEqual(["features.shell_tool=false", "agents.enabled=false"]);
             expect(started(["chesspal"])).toEqual(["features.shell_tool=false", "features.view_image=false", "agents.enabled=false"]);
+        });
+
+        it("leaves the player's own settings out whatever the kinds allowed, and the rules of their commands with the shell they would go with", () => {
+            const started = (allowed: ChatOptions["allowed"]): string[] => {
+                const host = fakeCodex([]);
+                codex.open({ ...options(host), allowed });
+                return host.started?.args ?? [];
+            };
+
+            for (const allowed of [tableKinds, ["chesspal", "shell"], ["chesspal"]] as ChatOptions["allowed"][]) {
+                expect(started(allowed).join(" ")).toContain(playersOwn.join(" "));
+            }
+
+            expect(started(["chesspal"])).toContain("include_permissions_instructions=false");
+            expect(started(["chesspal", "shell"])).not.toContain("include_permissions_instructions=false");
         });
 
         it("begins the protocol as the table, reads its configuration and the account, then opens a thread with the model, the effort, its approvals, its sandbox and no web search", async () => {
@@ -848,7 +875,7 @@ describe("Codex as the table drives it", () => {
         it("are those Codex lists, the default first, each with its efforts, asked with no thread opened", async () => {
             const host = fakeCodex(loadFlow("codex/models"));
             const models = await codex.models({ folder, program: { command: "codex-program", args: [] }, environment: { HOME: "/home/player" }, start: host.start });
-            expect(host.started?.args).toEqual(["app-server", "-c", "check_for_update_on_startup=false"]);
+            expect(host.started?.args).toEqual(["app-server", "-c", "check_for_update_on_startup=false", "-c", "skills.bundled.enabled=false"]);
             expect(models).toHaveLength(10);
             expect(models[0]).toEqual({
                 id: "gpt-6.2-sol",

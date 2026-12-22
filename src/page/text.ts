@@ -236,9 +236,9 @@ export interface Text
             /** The AI at rest on its move, its clock held: the player stopped it; or it ended its turns without moving, the last words opening the chat's window. */
             stopped(name: string): string;
             noMove(name: string): readonly [words: string, restart: string];
-            /** The host's failure by the table's code, the host named: of the chat that left the table or never opened, and of a turn of the chat still at it. */
-            readonly closed: Readonly<Record<FailureCode, (host: string) => string>>;
-            readonly turnFailed: Readonly<Record<FailureCode, (name: string, host: string) => string>>;
+            /** The host's failure by the table's code, the host named: of the chat that left the table or never opened, and of a turn of the chat still at it; `back`, when its free models come back. */
+            readonly closed: Readonly<Record<FailureCode, (host: string, back?: string) => string>>;
+            readonly turnFailed: Readonly<Record<FailureCode, (name: string, host: string, back?: string) => string>>;
             /** Lines that open the chat's window: under the failure of a chat that left; and of a chat that does not listen. */
             readonly reopen: string;
             asleep(name: string): string;
@@ -857,6 +857,7 @@ const english: Text = {
                 "not-signed-in": (host) => `${host} is not signed in to your account. Open ${host} once, outside Chesspal, and sign in; then open the chat again from here.`,
                 "program-missing": (host) => `I cannot find ${host}'s program on this computer: install it, then open the chat again.`,
                 "usage-limit": (host) => `You have reached the usage limit of your ${host} account: open the chat again later, or choose another.`,
+                "free-limit": (host, back) => `${host}'s free models are used up for now${back === undefined ? "" : ` (back on ${back})`}: open the chat again with another model, or later.`,
                 "program-ended": (host) => `${host}'s program closed by itself.`,
                 other: () => "The chat has closed.",
             },
@@ -864,6 +865,7 @@ const english: Text = {
                 "not-signed-in": (name, host) => `${host} is no longer signed in to your account. Open ${host} once, outside Chesspal, and sign in; then write to ${name}.`,
                 "program-missing": (name) => english.table.inPage.turnFailed.other(name, ""),
                 "usage-limit": (name, host) => `You have reached the usage limit of your ${host} account: write to ${name} later, or choose another chat.`,
+                "free-limit": (name, host, back) => `${host}'s free models are used up for now${back === undefined ? "" : ` (back on ${back})`}: start ${name} again with another model, or write to it later.`,
                 "program-ended": (name) => english.table.inPage.turnFailed.other(name, ""),
                 other: (name) => `${name} could not answer: write to it to have it try again.`,
             },
@@ -1360,6 +1362,7 @@ const italian: Text = {
                 "not-signed-in": (host) => `${host} non è entrato nel tuo account. Apri ${host} una volta, fuori da Chesspal, ed entra; poi riapri la chat da qui.`,
                 "program-missing": (host) => `Non trovo il programma di ${host} su questo computer: installalo, poi riapri la chat.`,
                 "usage-limit": (host) => `Hai raggiunto il limite d'uso del tuo account di ${host}: riapri la chat più tardi, o scegline un'altra.`,
+                "free-limit": (host, back) => `I modelli gratuiti di ${host} sono finiti per ora${back === undefined ? "" : ` (tornano: ${back})`}: riapri la chat con un altro modello, o più tardi.`,
                 "program-ended": (host) => `Il programma di ${host} si è chiuso da solo.`,
                 other: () => "La chat si è chiusa.",
             },
@@ -1367,6 +1370,7 @@ const italian: Text = {
                 "not-signed-in": (name, host) => `${host} non è più dentro il tuo account. Apri ${host} una volta, fuori da Chesspal, ed entra; poi scrivi a ${name}.`,
                 "program-missing": (name) => italian.table.inPage.turnFailed.other(name, ""),
                 "usage-limit": (name, host) => `Hai raggiunto il limite d'uso del tuo account di ${host}: scrivi a ${name} più tardi, o scegli un'altra chat.`,
+                "free-limit": (name, host, back) => `I modelli gratuiti di ${host} sono finiti per ora${back === undefined ? "" : ` (tornano: ${back})`}: riavvia ${name} con un altro modello, o scrivigli più tardi.`,
                 "program-ended": (name) => italian.table.inPage.turnFailed.other(name, ""),
                 other: (name) => `${name} non è riuscito a rispondere: scrivigli per farlo riprovare.`,
             },

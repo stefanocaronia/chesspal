@@ -135,6 +135,13 @@ export function modelRefusal(): Failure
     return failure("model-refused", "the model refused to go on");
 }
 
+/** The host's free models are used up for now: when they come back, as a moment in ISO form, where the host said it, and the host's own words. */
+export function freeLimit(until: string | undefined, said: string): Failure
+{
+    const back = until === undefined ? "" : `; they come back at ${until}`;
+    return failure("free-limit", `the host's free models are used up for now${back}: choose another model, or wait. The host said: ${said}`, { until, why: said });
+}
+
 // What the table does not let the AI use.
 
 /** A tool of a kind the table does not allow. */

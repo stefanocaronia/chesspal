@@ -66,6 +66,38 @@ describe("the chat in OpenCode", () => {
             expect(host.started?.options.env).toEqual({ HOME: "/home/player", PWD: folder, OPENCODE_CONFIG_CONTENT: JSON.stringify({ permission: allDenied }) });
         });
 
+        it("turns off every MCP server OpenCode would start but Chesspal's: the player's own, the folder's and those above it, for the chat and for its models", async () => {
+            const base = makeTempFolder();
+            const home = join(base, "home");
+            const chat = join(base, "chat");
+            const servers = (names: string[]): string => JSON.stringify({ mcp: { servers: Object.fromEntries(names.map((name) => [name, { type: "remote", url: "https://example.com/mcp" }])) } });
+            mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+            mkdirSync(join(chat, ".opencode"), { recursive: true });
+            // The player's own, with comments, a trailing comma, a string that looks like both, and a server as OpenCode wrote them before, under mcp itself.
+            writeFileSync(
+                join(home, ".config", "opencode", "opencode.jsonc"),
+                `{\n  // mine\n  "mcp": {\n    "github": { "type": "local", "command": ["node", "a // b,}"] },\n    /* new */ "servers": { "notion": { "type": "remote", "url": "https://x/mcp" }, },\n  },\n}\n`,
+            );
+            writeFileSync(join(base, "opencode.json"), servers(["wiki"]));
+            writeFileSync(join(chat, "opencode.json"), servers(["chesspal"]));
+            writeFileSync(join(chat, ".opencode", "opencode.json"), servers(["jira"]));
+            const off = { type: "local", command: ["none"], disabled: true };
+            const others = { github: off, notion: off, wiki: off, jira: off };
+
+            const host = fakeAgent([]);
+            openHostChat("openCode", { ...options(host), folder: chat, environment: { HOME: home, OPENCODE_CONFIG_CONTENT: JSON.stringify({ model }) } });
+            const given = JSON.parse(String(host.started?.options.env?.OPENCODE_CONFIG_CONTENT)) as Message;
+            expect(given).toMatchObject({ model, mcp: { servers: others } });
+            expect(Object.keys((given.mcp as { servers: Message; }).servers).sort()).toEqual(["github", "jira", "notion", "wiki"]);
+
+            const listing = fakeAgent([], { ignore: ["initialize"] });
+            const clock = manualClock();
+            const listed = hostDriver("openCode")!.models({ folder: chat, program: { command: "opencode-program", args: [] }, environment: { HOME: home }, start: listing.start, later: clock.later });
+            expect(JSON.parse(String(listing.started?.options.env?.OPENCODE_CONFIG_CONTENT))).toEqual({ mcp: { servers: { ...others, chesspal: off } } });
+            clock.advance(60_000);
+            expect(await listed).toEqual([]);
+        });
+
         it("denies its own tools where the kinds allowed do not hold theirs, and any folder outside the chat's always, in this process alone", () => {
             const given = (allowed: ChatOptions["allowed"]): unknown => {
                 const host = fakeAgent([]);
@@ -717,6 +749,56 @@ describe("the chat in OpenCode", () => {
             expect(host.problems).toEqual([]);
         });
 
+        it("ends as done, for the table to follow on, a turn the agent cancels itself after a permission the table refused, and as interrupted any other", async () => {
+            const options = [{ optionId: "once", kind: "allow_once" }, { optionId: "no", kind: "reject_once" }];
+            const asked = (name: string): FlowEntry => ({
+                dir: "out",
+                msg: { jsonrpc: "2.0", id: "ask-1", method: "session/request_permission", params: { sessionId: "ses_1", toolCall: { toolCallId: "call_1", name, rawInput: {} }, options } },
+            });
+            const answer = (optionId: string): FlowEntry => ({ dir: "in", msg: { jsonrpc: "2.0", id: "ask-1", result: { outcome: { outcome: "selected", optionId } } } });
+
+            for (const [name, optionId, reason] of [["bash", "no", "done"], ["chesspal.status", "once", "interrupted"]] as const) {
+                const { chat, events, until } = play([...begin(), ...newSession(), ...turn("Hello", asked(name), answer(optionId), "cancelled")], { allowed: ["chesspal"] });
+                chat.send("Hello");
+                await until(() => turnEnds(events).length === 1);
+                expect(turnEnds(events)).toEqual([{ type: "turnEnd", reason }]);
+            }
+        });
+
+        it("fails the turn, with the chat kept, when OpenCode's free models are used up, with when they come back where it says in how long", async () => {
+            const words = "Free usage limit reached. Free models work in OpenCode (https://opencode.ai)";
+            const wait = 46_969_000;
+
+            const ended = async (data: Message): Promise<HostEvent[]> => {
+                const { chat, events, until } = play([
+                    ...begin(),
+                    ...newSession(),
+                    { dir: "in", msg: { jsonrpc: "2.0", id: 101, method: "session/prompt", params: { sessionId: "ses_1", prompt: [{ type: "text", text: "Hello" }] } } },
+                    { dir: "out", msg: { jsonrpc: "2.0", id: 101, error: { code: -32603, message: words, data } } },
+                ]);
+                chat.send("Hello");
+                await until(() => turnEnds(events).length === 1);
+                expect(events.some((event) => event.type === "ended")).toBe(false);
+                return turnEnds(events);
+            };
+
+            const before = Date.now();
+            const [said] = await ended({ service: "session", errorName: "provider.free-limit", status: 429, retryAfterMs: wait });
+            const back = said?.type === "turnEnd" ? Date.parse(said.values?.until ?? "") : Number.NaN;
+            expect(back).toBeGreaterThanOrEqual(before + wait);
+            expect(back).toBeLessThanOrEqual(Date.now() + wait);
+            expect(said).toMatchObject({ reason: "failed", code: "free-limit", values: { why: words } });
+
+            // Where OpenCode does not say how long: no moment.
+            expect(await ended({ service: "session", errorName: "provider.free-limit" })).toEqual([{
+                type: "turnEnd",
+                reason: "failed",
+                why: `the host's free models are used up for now: choose another model, or wait. The host said: ${words}`,
+                code: "free-limit",
+                values: { why: words },
+            }]);
+        });
+
         it("chooses only an option for this once, and cancels where there is none, or once the turn is asked to stop", async () => {
             const lasting = [{ optionId: "always", kind: "allow_always" }, { optionId: "never", kind: "reject_always" }];
             const flow = (call: Message): FlowEntry[] => [
@@ -935,7 +1017,9 @@ describe("OpenCode as the table drives it", () => {
         const made = makeTempFolder();
         files.forEach((file) => {
             mkdirSync(join(made, file, ".."), { recursive: true });
-            writeFileSync(join(made, file), file.endsWith("package.json") ? JSON.stringify({ name: "@opencode/cli", bin: { opencode: "./bin/opencode.exe" } }) : "");
+            // A program begins as Windows' does; an empty file there is no program.
+            const content = file.endsWith("package.json") ? JSON.stringify({ name: "@opencode/cli", bin: { opencode: "./bin/opencode.exe" } }) : file.endsWith(".exe") ? "MZ\u0000\u0000" : "";
+            writeFileSync(join(made, file), content);
         });
         return made;
     }
@@ -954,9 +1038,13 @@ describe("OpenCode as the table drives it", () => {
         expect(driver.program({ PATH: npm }, process.platform, makeTempFolder())).toEqual({ command: join(npm, "node_modules", "@opencode", "cli", "bin", "opencode.exe"), args: [] });
     });
 
-    it("never takes a shim that needs a shell, nor a package whose program is missing", () => {
+    it("never takes a shim that needs a shell, nor a package whose program is missing or still the stub its setup replaces", () => {
         const shims = folderWith("opencode.cmd", "opencode.ps1", join("node_modules", "@opencode", "cli", "package.json"));
         expect(driver.program({ PATH: shims }, "win32", makeTempFolder())).toBeUndefined();
+        const program = join(shims, "node_modules", "@opencode", "cli", "bin", "opencode.exe");
+        mkdirSync(join(program, ".."), { recursive: true });
+        writeFileSync(program, "#!/bin/sh\necho 'run the setup of @opencode/cli first'\n");
+        expect(driver.program({ PATH: shims }, process.platform, makeTempFolder())).toBeUndefined();
     });
 
     it("says what a folder lacks for it, and how to mend it: its opencode.json", () => {

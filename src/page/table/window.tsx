@@ -10,7 +10,7 @@ import { checkIcon } from "../dialogs/profiles.tsx";
 import type { Settings } from "../profile/settings.ts";
 import type { Text } from "../text.ts";
 import { canAct, chatAction, choiceKeys, chosen, effortsOf, firstHost, offeredHosts, ollamaTroubleOf, startedWith } from "./action.ts";
-import { drivenTitle, failureCodes, type FailureSaid, opensInPage, type Stalled } from "./driven.ts";
+import { backAt, drivenTitle, failureCodes, type FailureSaid, opensInPage, type Stalled } from "./driven.ts";
 
 /**
  * The chat's window: `onStarted` once a chat opens or starts again, the page then saying where it stands; `onClose` when the player closes it without;
@@ -128,11 +128,12 @@ export function tableNote({ table, name, inGame, driven, onOpen, text }: { table
     }
 
     if (driven?.failure !== undefined) {
-        const { kind, code, why, host } = driven.failure;
+        const { kind, code, why, host, until } = driven.failure;
+        const back = backAt(until, text.language);
         return (
             <p class="asleep table-note chat-failed" role="alert">
                 <span>
-                    {kind === "closed" ? words.inPage.closed[code](host) : words.inPage.turnFailed[code](name, host)}
+                    {kind === "closed" ? words.inPage.closed[code](host, back) : words.inPage.turnFailed[code](name, host, back)}
                     <code class="host-words" lang="en">{why}</code>
                     {kind === "closed"
                         ? (
@@ -254,7 +255,7 @@ function ChatForm({ review, onKeep, table, settings, onChange, name, onStarted, 
     // Why the chat in the page did not open: the page's line for the table's code, and the host's words under it.
     const notOpened = failed && inPage && !table.chat ? table.failed : undefined;
     const notOpenedCode = failureCodes.find((code) => code === notOpened?.code) ?? "other";
-    const unopened = notOpened === undefined || notOpenedCode === "other" ? words.inPage.notOpened : words.inPage.closed[notOpenedCode](drivenTitle(notOpened.host ?? host?.name));
+    const unopened = notOpened === undefined || notOpenedCode === "other" ? words.inPage.notOpened : words.inPage.closed[notOpenedCode](drivenTitle(notOpened.host ?? host?.name), backAt(notOpened.until, text.language));
     const problem = !failed ? null : restarted ? (inPage ? words.inPage.notRestarted : words.notRestarted) : inPage ? unopened : words.failed;
     const why = notOpened?.why;
     // What the chat held started with, marked among the choices of its host.

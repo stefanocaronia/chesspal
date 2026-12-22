@@ -39,6 +39,8 @@ export interface Turn extends SharedTurn
     started: Map<string, { name: string; kind: ToolKind; }>;
     ended: Set<string>;
     approved: Set<string>;
+    /** Whether the table refused a tool's permission in this turn: a turn the host cancels after one is ended by it, not by the table. */
+    refused?: true;
 }
 
 export function newTurn(): Turn
