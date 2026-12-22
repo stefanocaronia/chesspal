@@ -585,7 +585,8 @@ describe("the opponent's helpers the table runs itself", () => {
         expect(analysts(ai)[0]!.sent).toEqual([`Analyse ${game}. The player speaks English.`]);
         expect(analysts(ai)[0]!.options).toMatchObject({ model: "opus", effort: "high" });
         expect(analysts(ai)[0]!.options.instructions).toContain("Your last message goes to the opponent");
-        expect(gameInAnalysis(gameFolder(home))?.analyst?.game).toBe(game);
+        // The fake chat notes a call as it asks it: the analysis is the analyst's once the call has its answer.
+        await until(() => gameInAnalysis(gameFolder(home))?.analyst?.game === game);
     }, 30_000);
 
     it("goes over a game brought with the opponent at the table, tells it where the review is with the player's next words, and tells the pages", async () => {
