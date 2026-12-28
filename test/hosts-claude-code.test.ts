@@ -32,23 +32,20 @@ checklist({
     isPlayerWords,
 });
 
-// The settings a chat with no subagent starts with.
-const chatSettings = ["--settings", '{"showThinkingSummaries":true}'];
-
 describe("the chat in Claude Code", () => {
     describe("its program", () => {
         it("starts with the protocol's arguments after its own, in the chat's folder: a new chat with no built-in tool", () => {
             const { host } = open([], { allowed: [] });
             expect(host.started).toEqual({
                 command: "claude-program",
-                args: ["--first", ...protocol, "--model", "haiku", ...settings, "--disable-slash-commands", "--tools", "", ...chatSettings],
+                args: ["--first", ...protocol, "--model", "haiku", ...settings, "--disable-slash-commands", "--tools", ""],
                 options: { cwd: folder, env: { HOME: "/home/player" }, errors: expect.any(Function) as unknown },
             });
         });
 
         it("gives the chesspal server's tools alone no built-in tool", () => {
             const { host } = open([], { allowed: ["chesspal"] });
-            expect(host.started?.args.slice(-4)).toEqual(["--tools", "", ...chatSettings]);
+            expect(host.started?.args.slice(-2)).toEqual(["--tools", ""]);
         });
 
         it("names the effort, the built-in tools of the kinds allowed and the chat taken up", () => {
@@ -65,20 +62,20 @@ describe("the chat in Claude Code", () => {
                 "--tools",
                 "Read,Glob,Grep,WebSearch,WebFetch,Task,Bash,PowerShell,Write,Edit,NotebookEdit",
                 "--settings",
-                JSON.stringify({ showThinkingSummaries: true, permissions: { ask: ["Agent"] } }),
+                JSON.stringify({ permissions: { ask: ["Agent"] } }),
                 "--resume",
                 "a-session",
             ]);
         });
 
-        it("asks for the thinking summaries, and makes the host ask before any subagent starts only where the AI may start one", () => {
+        it("makes the host ask before any subagent starts where the AI may start one, and gives no other settings", () => {
             const settings = (allowed: ToolKind[]): string[] => {
                 const args = open([], { allowed }).host.started?.args ?? [];
                 return args.flatMap((arg, index) => (arg === "--settings" ? [args[index + 1] ?? ""] : []));
             };
 
-            expect(settings(["chesspal", "agent"])).toEqual(['{"showThinkingSummaries":true,"permissions":{"ask":["Agent"]}}']);
-            expect(settings(["chesspal", "read", "shell"])).toEqual(['{"showThinkingSummaries":true}']);
+            expect(settings(["chesspal", "agent"])).toEqual(['{"permissions":{"ask":["Agent"]}}']);
+            expect(settings(["chesspal", "read", "shell"])).toEqual([]);
         });
 
         it("gives a chat of the table's kinds no tool that reads, writes or runs on the computer: the web and the subagent alone, beside the chesspal server", () => {
@@ -88,7 +85,7 @@ describe("the chat in Claude Code", () => {
 
         it("lists only the kinds allowed: searching the web is not fetching from it", () => {
             const { host } = open([], { allowed: ["read", "web"] });
-            expect(host.started?.args.slice(-3)).toEqual(["Read,Glob,Grep,WebSearch", ...chatSettings]);
+            expect(host.started?.args.slice(-1)).toEqual(["Read,Glob,Grep,WebSearch"]);
         });
 
         it("never starts with a model or a chat whose name could be read as an option", () => {
@@ -626,7 +623,6 @@ describe("the chat in Claude Code given its server and instructions", () => {
             "--disable-slash-commands",
             "--tools",
             "",
-            ...chatSettings,
         ]);
     });
 
@@ -664,7 +660,7 @@ describe("the chat in Claude Code given its server and instructions", () => {
         writeFileSync(join(place, "mcp.json"), "stale");
         writeFileSync(join(place, "instructions.md"), "stale");
         const { host } = play([], { folder: place, server, instructions, session: "a-session" });
-        expect(host.started?.args.slice(-11)).toEqual(["--mcp-config", join(place, "mcp.json"), "--system-prompt-file", join(place, "instructions.md"), "--disable-slash-commands", "--tools", "", ...chatSettings, "--resume", "a-session"]);
+        expect(host.started?.args.slice(-9)).toEqual(["--mcp-config", join(place, "mcp.json"), "--system-prompt-file", join(place, "instructions.md"), "--disable-slash-commands", "--tools", "", "--resume", "a-session"]);
         expect(JSON.parse(readFileSync(join(place, "mcp.json"), "utf8"))).toHaveProperty("mcpServers.table.env.CHESSPAL_KEY", key);
         expect(readFileSync(join(place, "instructions.md"), "utf8")).toBe(instructions);
     });

@@ -189,7 +189,7 @@ function readAssistant(state: State, message: Message): void
         }
 
         if (block.type === "thinking" && typeof block.thinking === "string" && block.thinking.trim() !== "" && narrated.includes(index)) {
-            // What the AI writes before a tool, which Claude Code may hand over as narration: a thinking block it marks, never in pieces.
+            // What the AI writes before a tool, which Claude Code may hand over as narration, summed up: a thinking block it marks, never in pieces.
             tellWholeText(state, turn, undefined, block.thinking.trim());
         } else if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string" && !turn.tools.has(block.id)) {
             const tool = toolOf(block.name, block.input, state.server);
